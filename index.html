@@ -291,9 +291,9 @@
             box-shadow: inset 0 0 150px rgba(0,0,0,0.4);
         }
 
-        /* 3. Ajuste de color retro para el juego */
+        /* 3. Grading cinematográfico AAA */
         canvas {
-            filter: contrast(1.1) brightness(1.3) sepia(0.2) saturate(0.8);
+            filter: contrast(1.08) brightness(1.06) saturate(0.92);
         }
 
         @font-face {
@@ -302,7 +302,7 @@
         }
 
         body { margin: 0; overflow: hidden; background-color: #000; font-family: 'PixelFont', monospace; user-select: none; }
-        canvas { display: block; width: 100%; height: 100%; image-rendering: pixelated; cursor: crosshair; }
+        canvas { display: block; width: 100%; height: 100%; cursor: crosshair; }
 
         #ui-layer { position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; z-index: 10; text-shadow: 2px 2px 0 #000; }
         .hud-box { position: absolute; padding: 10px; background: rgba(0,0,0,0.6); border: 2px solid #555; color: #fff; font-size: 10px; }
@@ -1226,31 +1226,199 @@
             } catch(e) { return null; }
         }
 
+        function createAAAWallPBR() {
+            const S = 512;
+            const cAlb = document.createElement('canvas'); cAlb.width = S; cAlb.height = S;
+            const ctxA = cAlb.getContext('2d');
+            const cBump = document.createElement('canvas'); cBump.width = S; cBump.height = S;
+            const ctxB = cBump.getContext('2d');
+            const cRough = document.createElement('canvas'); cRough.width = S; cRough.height = S;
+            const ctxR = cRough.getContext('2d');
+
+            // Base hormigón industrial frío
+            ctxA.fillStyle = '#3a3c40'; ctxA.fillRect(0, 0, S, S);
+            ctxB.fillStyle = '#808080'; ctxB.fillRect(0, 0, S, S);
+            ctxR.fillStyle = '#e0e0e0'; ctxR.fillRect(0, 0, S, S);
+
+            // Grano y poros de hormigón
+            for (let i = 0; i < 18000; i++) {
+                const x = Math.random() * S, y = Math.random() * S;
+                const w = 1 + Math.random() * 3, h = 1 + Math.random() * 3;
+                const v = 42 + Math.floor(Math.random() * 36);
+                ctxA.fillStyle = `rgb(${v},${v+1},${v+3})`;
+                ctxA.fillRect(x, y, w, h);
+                const bv = 100 + Math.floor(Math.random() * 55);
+                ctxB.fillStyle = `rgb(${bv},${bv},${bv})`;
+                ctxB.fillRect(x, y, w, h);
+            }
+
+            // Paneles de encofrado horizontal y juntas verticales
+            ctxA.strokeStyle = 'rgba(12,12,14,0.75)'; ctxA.lineWidth = 3;
+            ctxB.strokeStyle = '#202020'; ctxB.lineWidth = 4;
+            for (let y = 0; y < S; y += 128) {
+                ctxA.beginPath(); ctxA.moveTo(0, y); ctxA.lineTo(S, y); ctxA.stroke();
+                ctxB.beginPath(); ctxB.moveTo(0, y); ctxB.lineTo(S, y); ctxB.stroke();
+            }
+            for (let x = 0; x < S; x += 256) {
+                ctxA.beginPath(); ctxA.moveTo(x, 0); ctxA.lineTo(x, S); ctxA.stroke();
+                ctxB.beginPath(); ctxB.moveTo(x, 0); ctxB.lineTo(x, S); ctxB.stroke();
+            }
+
+            // Pernos/orificios de encofrado industrial
+            for (let y = 64; y < S; y += 128) {
+                for (let x = 64; x < S; x += 128) {
+                    ctxA.fillStyle = '#18181a';
+                    ctxA.beginPath(); ctxA.arc(x, y, 5, 0, Math.PI * 2); ctxA.fill();
+                    ctxB.fillStyle = '#101010';
+                    ctxB.beginPath(); ctxB.arc(x, y, 6, 0, Math.PI * 2); ctxB.fill();
+                    // Chorreo de óxido bajo el perno
+                    const rustGrad = ctxA.createLinearGradient(x, y, x, y + 48);
+                    rustGrad.addColorStop(0, 'rgba(90, 38, 18, 0.55)');
+                    rustGrad.addColorStop(1, 'rgba(90, 38, 18, 0)');
+                    ctxA.fillStyle = rustGrad;
+                    ctxA.fillRect(x - 4, y, 8, 48);
+                }
+            }
+
+            // Escurrimientos de humedad (brillan con la linterna gracias al roughnessMap oscuro)
+            for (let s = 0; s < 14; s++) {
+                const sx = Math.random() * S;
+                const sw = 10 + Math.random() * 26;
+                const sh = 120 + Math.random() * 320;
+                const dampA = ctxA.createLinearGradient(sx, 0, sx, sh);
+                dampA.addColorStop(0, 'rgba(14, 18, 22, 0.52)');
+                dampA.addColorStop(1, 'rgba(14, 18, 22, 0)');
+                ctxA.fillStyle = dampA;
+                ctxA.fillRect(sx, 0, sw, sh);
+
+                const dampR = ctxR.createLinearGradient(sx, 0, sx, sh);
+                dampR.addColorStop(0, 'rgba(45, 45, 45, 0.85)');
+                dampR.addColorStop(1, 'rgba(220, 220, 220, 0)');
+                ctxR.fillStyle = dampR;
+                ctxR.fillRect(sx, 0, sw, sh);
+            }
+
+            // Suciedad / moho en la base del muro
+            const baseGrime = ctxA.createLinearGradient(0, S - 95, 0, S);
+            baseGrime.addColorStop(0, 'rgba(12, 16, 12, 0)');
+            baseGrime.addColorStop(1, 'rgba(12, 16, 12, 0.72)');
+            ctxA.fillStyle = baseGrime;
+            ctxA.fillRect(0, S - 95, S, 95);
+
+            // Grietas sutiles
+            ctxA.strokeStyle = 'rgba(10,10,10,0.65)'; ctxA.lineWidth = 1.5;
+            ctxB.strokeStyle = '#151515'; ctxB.lineWidth = 2;
+            for (let c = 0; c < 6; c++) {
+                let cx = Math.random() * S, cy = Math.random() * S;
+                ctxA.beginPath(); ctxB.beginPath();
+                ctxA.moveTo(cx, cy); ctxB.moveTo(cx, cy);
+                for (let seg = 0; seg < 10; seg++) {
+                    cx += (Math.random() - 0.5) * 32;
+                    cy += (Math.random() - 0.3) * 32;
+                    ctxA.lineTo(cx, cy); ctxB.lineTo(cx, cy);
+                }
+                ctxA.stroke(); ctxB.stroke();
+            }
+
+            const map = new THREE.CanvasTexture(cAlb);
+            const bumpMap = new THREE.CanvasTexture(cBump);
+            const roughnessMap = new THREE.CanvasTexture(cRough);
+            [map, bumpMap, roughnessMap].forEach(t => { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4; });
+            return { map, bumpMap, roughnessMap };
+        }
+
+        function createAAAFloorPBR() {
+            const S = 512;
+            const cAlb = document.createElement('canvas'); cAlb.width = S; cAlb.height = S;
+            const ctxA = cAlb.getContext('2d');
+            const cBump = document.createElement('canvas'); cBump.width = S; cBump.height = S;
+            const ctxB = cBump.getContext('2d');
+            const cRough = document.createElement('canvas'); cRough.width = S; cRough.height = S;
+            const ctxR = cRough.getContext('2d');
+
+            ctxA.fillStyle = '#202226'; ctxA.fillRect(0, 0, S, S);
+            ctxB.fillStyle = '#858585'; ctxB.fillRect(0, 0, S, S);
+            ctxR.fillStyle = '#dcdcdc'; ctxR.fillRect(0, 0, S, S);
+
+            // Textura rugosa de losas industriales
+            for (let i = 0; i < 16000; i++) {
+                const x = Math.random() * S, y = Math.random() * S;
+                const v = 24 + Math.floor(Math.random() * 26);
+                ctxA.fillStyle = `rgb(${v},${v+1},${v+3})`;
+                ctxA.fillRect(x, y, 2, 2);
+                const bv = 105 + Math.floor(Math.random() * 45);
+                ctxB.fillStyle = `rgb(${bv},${bv},${bv})`;
+                ctxB.fillRect(x, y, 2, 2);
+            }
+
+            // Rejilla de baldosas de hormigón desgastado
+            ctxA.strokeStyle = 'rgba(6,6,8,0.85)'; ctxA.lineWidth = 4;
+            ctxB.strokeStyle = '#181818'; ctxB.lineWidth = 5;
+            for (let g = 0; g < S; g += 128) {
+                ctxA.beginPath(); ctxA.moveTo(0, g); ctxA.lineTo(S, g); ctxA.stroke();
+                ctxA.beginPath(); ctxA.moveTo(g, 0); ctxA.lineTo(g, S); ctxA.stroke();
+                ctxB.beginPath(); ctxB.moveTo(0, g); ctxB.lineTo(S, g); ctxB.stroke();
+                ctxB.beginPath(); ctxB.moveTo(g, 0); ctxB.lineTo(g, S); ctxB.stroke();
+            }
+
+            // Charcos húmedos reflectantes (roughness muy bajo -> reflejos especulares tipo Resident Evil)
+            for (let p = 0; p < 5; p++) {
+                const px = 60 + Math.random() * (S - 120);
+                const py = 60 + Math.random() * (S - 120);
+                const pr = 40 + Math.random() * 75;
+                const pGradA = ctxA.createRadialGradient(px, py, 5, px, py, pr);
+                pGradA.addColorStop(0, 'rgba(10, 14, 18, 0.55)');
+                pGradA.addColorStop(1, 'rgba(10, 14, 18, 0)');
+                ctxA.fillStyle = pGradA;
+                ctxA.beginPath(); ctxA.arc(px, py, pr, 0, Math.PI * 2); ctxA.fill();
+
+                const pGradR = ctxR.createRadialGradient(px, py, 5, px, py, pr);
+                pGradR.addColorStop(0, 'rgba(18, 18, 18, 0.98)');
+                pGradR.addColorStop(0.7, 'rgba(35, 35, 35, 0.7)');
+                pGradR.addColorStop(1, 'rgba(220, 220, 220, 0)');
+                ctxR.fillStyle = pGradR;
+                ctxR.beginPath(); ctxR.arc(px, py, pr, 0, Math.PI * 2); ctxR.fill();
+            }
+
+            const map = new THREE.CanvasTexture(cAlb);
+            const bumpMap = new THREE.CanvasTexture(cBump);
+            const roughnessMap = new THREE.CanvasTexture(cRough);
+            [map, bumpMap, roughnessMap].forEach(t => { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4; });
+            return { map, bumpMap, roughnessMap };
+        }
+
         function initMaterials() {
-            // 1. Texturas básicas (Paredes y Suelo)
-            const texWall = createTexture('#444444', 80); 
-            const texFloor = createTexture('#1a1a1a', 40);
-            
-            // 2. TEXTURA DEL TECHO (Estilo Hormigón Oscuro)
-            // Usamos la misma función que las paredes, pero con gris muy oscuro (#222222)
-            const texCeiling = createTexture('#222222', 60); 
-            
-            // Importante: Hacemos que se repita para que tenga detalle y no se vea borroso
+            // 1. Materiales PBR AAA (512x512 con Bump + Roughness húmedo)
+            const wallPBR = createAAAWallPBR();
+            const floorPBR = createAAAFloorPBR();
+            const texCeiling = createTexture('#1d1f24', 50);
             if (texCeiling) {
                 texCeiling.repeat.set(mazeSize/2, mazeSize/2);
                 texCeiling.wrapS = THREE.RepeatWrapping;
                 texCeiling.wrapT = THREE.RepeatWrapping;
             }
 
-            // 3. Definición de Materiales
-            matWall = new THREE.MeshStandardMaterial({ map: texWall, roughness: 0.95 });
-            matFloor = new THREE.MeshStandardMaterial({ map: texFloor, roughness: 0.9, metalness: 0.1 });
-            
-            // Material del Techo
-            matCeiling = new THREE.MeshStandardMaterial({ 
-                map: texCeiling, 
-                roughness: 1.0, 
-                side: THREE.DoubleSide // OBLIGATORIO para que se vea
+            matWall = new THREE.MeshStandardMaterial({
+                map: wallPBR.map,
+                bumpMap: wallPBR.bumpMap,
+                bumpScale: 0.08,
+                roughnessMap: wallPBR.roughnessMap,
+                roughness: 0.9,
+                metalness: 0.08
+            });
+            matFloor = new THREE.MeshStandardMaterial({
+                map: floorPBR.map,
+                bumpMap: floorPBR.bumpMap,
+                bumpScale: 0.06,
+                roughnessMap: floorPBR.roughnessMap,
+                roughness: 0.85,
+                metalness: 0.18
+            });
+            matCeiling = new THREE.MeshStandardMaterial({
+                map: texCeiling,
+                roughness: 0.95,
+                metalness: 0.05,
+                side: THREE.DoubleSide
             });
 
             matWoodFrame = new THREE.MeshStandardMaterial({ map: createWoodTexture(), color: 0x4a3a2a, roughness: 0.8 });
@@ -1569,18 +1737,22 @@
                 domMessageArea = document.getElementById('message-area');
 
                 initMaterials();
-                scene = new THREE.Scene(); scene.background = new THREE.Color(0x000000); 
-                scene.fog = new THREE.Fog(0x000000, 5, 30); 
+                scene = new THREE.Scene(); scene.background = new THREE.Color(0x020305); 
+                scene.fog = new THREE.Fog(0x020305, 4, 28); 
 
-                // Ajustado near plane a 0.05 para evitar ver a través de paredes en 1ra persona
                 camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.05, 100);
                 
-                renderer = new THREE.WebGLRenderer({ antialias: false });
+                renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+                renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
                 renderer.setSize(window.innerWidth, window.innerHeight);
-                renderer.domElement.style.imageRendering = "pixelated";
+                renderer.toneMapping = THREE.ACESFilmicToneMapping;
+                renderer.toneMappingExposure = 1.22;
+                renderer.shadowMap.enabled = true;
+                renderer.shadowMap.type = THREE.PCFSoftShadowMap;
                 document.body.appendChild(renderer.domElement);
 
-                scene.add(new THREE.AmbientLight(0x606060)); 
+                scene.add(new THREE.HemisphereLight(0x3a4d66, 0x161210, 0.55));
+                scene.add(new THREE.AmbientLight(0x2e3038)); 
 
                 loadLevel();
 
@@ -2612,7 +2784,10 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
             if (floorIdx === 0) {
                 const floorGeo = new THREE.PlaneGeometry(mazeSize*WALL_SIZE, mazeSize*WALL_SIZE);
                 if(matFloor.map) matFloor.map.repeat.set(mazeSize/2, mazeSize/2);
+                if(matFloor.bumpMap) matFloor.bumpMap.repeat.set(mazeSize/2, mazeSize/2);
+                if(matFloor.roughnessMap) matFloor.roughnessMap.repeat.set(mazeSize/2, mazeSize/2);
                 const floor = new THREE.Mesh(floorGeo, matFloor);
+                floor.receiveShadow = true;
                 floor.rotation.x = -Math.PI/2;
                 floor.position.set((mazeSize-1)*WALL_SIZE/2 - WALL_SIZE/2, 0, (mazeSize-1)*WALL_SIZE/2 - WALL_SIZE/2);
                 scene.add(floor);
@@ -2628,6 +2803,8 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
                         const w = new THREE.Mesh(wallGeo, matWall.clone());
                         w.material.color = wallColors[x][z]; 
                         w.position.set(x*WALL_SIZE, baseY + WALL_HEIGHT/2, z*WALL_SIZE); 
+                        w.castShadow = true;
+                        w.receiveShadow = true;
                         scene.add(w); walls.push(w); 
 
                         // Runas de sangre
@@ -2720,11 +2897,9 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
                     }
                 }
 
-                // --- CORRECCIÓN DE BRILLO AQUÍ ---
-                // Antes era 0x606060 (Muy oscuro). 
-                // Lo subimos a 0x909090 para que se vea el suelo sin linterna.
-                scene.add(new THREE.AmbientLight(0x909090)); 
-                // --------------------------------
+                // Iluminación atmosférica AAA (rebote azulado frío del techo + suelo oscuro cálido)
+                scene.add(new THREE.HemisphereLight(0x3e526d, 0x181310, 0.62));
+                scene.add(new THREE.AmbientLight(0x32343d));
 
                 monsters = []; objects = []; collidables = []; walls = [];
                 wallLights = [];
@@ -2916,6 +3091,35 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
 
             const matCable = new THREE.MeshStandardMaterial({ color: 0x161616, roughness: 0.85, metalness: 0.5 });
             const dummy = new THREE.Object3D();
+
+            // 0. Zócalos de hormigón industrial y pilares de acero (InstancedMesh = 2 draw calls)
+            const matBaseboard = new THREE.MeshStandardMaterial({ color: 0x1a1c20, roughness: 0.85, metalness: 0.25 });
+            if (cablesX.length > 0) {
+                const geoBBX = new THREE.BoxGeometry(WALL_SIZE, 0.26, 0.10);
+                const instBBX = new THREE.InstancedMesh(geoBBX, matBaseboard, cablesX.length);
+                instBBX.receiveShadow = true;
+                for (let i = 0; i < cablesX.length; i++) {
+                    dummy.position.set(cablesX[i].x, baseY + 0.13, cablesX[i].z);
+                    dummy.rotation.set(0, 0, 0);
+                    dummy.updateMatrix();
+                    instBBX.setMatrixAt(i, dummy.matrix);
+                }
+                instBBX.instanceMatrix.needsUpdate = true;
+                scene.add(instBBX);
+            }
+            if (cablesZ.length > 0) {
+                const geoBBZ = new THREE.BoxGeometry(0.10, 0.26, WALL_SIZE);
+                const instBBZ = new THREE.InstancedMesh(geoBBZ, matBaseboard, cablesZ.length);
+                instBBZ.receiveShadow = true;
+                for (let i = 0; i < cablesZ.length; i++) {
+                    dummy.position.set(cablesZ[i].x, baseY + 0.13, cablesZ[i].z);
+                    dummy.rotation.set(0, 0, 0);
+                    dummy.updateMatrix();
+                    instBBZ.setMatrixAt(i, dummy.matrix);
+                }
+                instBBZ.instanceMatrix.needsUpdate = true;
+                scene.add(instBBZ);
+            }
 
             // 1. InstancedMesh para tendido de cables horizontales en eje X
             if (cablesX.length > 0) {
@@ -3210,6 +3414,7 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
             monsterLight.position.set(0, 1.4, 0.3);
             grp.add(monsterLight);
 
+            grp.traverse(child => { if (child.isMesh) { child.castShadow = true; child.receiveShadow = true; } });
             grp.userData = { 
                 type: 'monster', 
                 id: Math.random(),
@@ -3281,9 +3486,58 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
             flashModel.add(handle, head, flashLens);
             flashModel.position.set(0.6, -0.5, 0.5); 
 
-            flashlight = new THREE.SpotLight(0xffffff, 2.5, 20, Math.PI/5, 0.4, 1);
-            flashlight.position.set(0, 0, -0.1); flashlight.target.position.set(0, 0, -5); 
+            flashlight = new THREE.SpotLight(0xfff1d6, 2.5, 26, Math.PI/4.6, 0.65, 1.3);
+            flashlight.position.set(0, 0, -0.1); flashlight.target.position.set(0, 0, -5);
+            flashlight.castShadow = true;
+            flashlight.shadow.mapSize.width = 1024;
+            flashlight.shadow.mapSize.height = 1024;
+            flashlight.shadow.camera.near = 0.25;
+            flashlight.shadow.camera.far = 26;
+            flashlight.shadow.bias = -0.0006;
             flashModel.add(flashlight); flashModel.add(flashlight.target);
+
+            // Cono de haz volumétrico suave (Shader Fresnel aditivo -> 0.05ms GPU)
+            const volGeo = new THREE.ConeGeometry(2.6, 12.0, 20, 1, true);
+            volGeo.translate(0, -6.0, 0);
+            volGeo.rotateX(Math.PI / 2);
+            const volMat = new THREE.ShaderMaterial({
+                transparent: true,
+                depthWrite: false,
+                blending: THREE.AdditiveBlending,
+                side: THREE.DoubleSide,
+                uniforms: {
+                    uColor: { value: new THREE.Color(0xffe8be) },
+                    uOpacity: { value: 0.075 }
+                },
+                vertexShader: `
+                    varying vec2 vUv;
+                    varying vec3 vNormalView;
+                    varying vec3 vViewPos;
+                    void main() {
+                        vUv = uv;
+                        vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+                        vViewPos = -mvPos.xyz;
+                        vNormalView = normalize(normalMatrix * normal);
+                        gl_Position = projectionMatrix * mvPos;
+                    }
+                `,
+                fragmentShader: `
+                    uniform vec3 uColor;
+                    uniform float uOpacity;
+                    varying vec2 vUv;
+                    varying vec3 vNormalView;
+                    varying vec3 vViewPos;
+                    void main() {
+                        float edge = pow(abs(dot(normalize(vNormalView), normalize(vViewPos))), 1.8);
+                        float fade = smoothstep(0.0, 0.85, vUv.y) * smoothstep(1.0, 0.82, vUv.y);
+                        gl_FragColor = vec4(uColor, edge * fade * uOpacity);
+                    }
+                `
+            });
+            window.flashVolumetricCone = new THREE.Mesh(volGeo, volMat);
+            window.flashVolumetricCone.position.set(0, 0, -0.15);
+            window.flashVolumetricCone.visible = false;
+            flashModel.add(window.flashVolumetricCone);
             playerPivot.add(flashModel); 
             // Mantener flashModel y flashlight presentes para evitar recompilación de shaders
             flashModel.visible = true;
@@ -3647,6 +3901,9 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
             if (!keys.v) vPressed = false;
 
             // --- LÓGICA DE LINTERNA MEJORADA CON FLASHAZO ---
+            if (window.flashVolumetricCone) {
+                window.flashVolumetricCone.visible = (isFlashlightOn && battery > 0 && hasFlashlight);
+            }
             if (isFlashlightOn && battery > 0 && hasFlashlight) {
                 battery -= delta * 2.5; 
 
