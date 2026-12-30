@@ -490,6 +490,14 @@
 
         
     </div>
+    <div id="loading-screen" style="position: fixed; inset: 0; background: #000; z-index: 30000; display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center; transition: opacity 0.45s ease;">
+        <h1 style="font-family: 'Black Ops One', cursive; font-size: 56px; color: #b8ad9f; text-shadow: 4px 4px 0 #000; margin-bottom: 18px; letter-spacing: 3px;">ESCAPE FROM RADAL 529</h1>
+        <div id="loading-status" style="font-family: 'PixelFont', monospace; font-size: 11px; color: #00e5ff; margin-bottom: 16px; letter-spacing: 1px;">INICIALIZANDO INSTALACIÓN...</div>
+        <div style="width: 380px; max-width: 82%; height: 14px; background: #111; border: 2px solid #444; padding: 2px;">
+            <div id="loading-bar" style="width: 5%; height: 100%; background: #cc0000; box-shadow: 0 0 12px rgba(204,0,0,0.7); transition: width 0.2s linear;"></div>
+        </div>
+        <div id="loading-pct" style="font-family: 'PixelFont', monospace; font-size: 10px; color: #777; margin-top: 10px;">0%</div>
+    </div>
     <div id="main-menu-layer">
         
         <div id="menu-main-view">
@@ -727,67 +735,76 @@
             return { group: wrapper, root: cloned, animations: entry.animations || [] };
         }
 
-        function preloadAllGLBModels(onCoreReady) {
-            if (typeof THREE.GLTFLoader === 'undefined') {
-                if (onCoreReady) onCoreReady();
-                return;
-            }
-            const loader = new THREE.GLTFLoader();
-            const coreModels = ['monster', 'door', 'crate', 'flashlight', 'battery', 'key'];
-            let coreRemaining = coreModels.length;
+        function preloadAllGLBModels(onAllReady) {
+            const statusEl = document.getElementById('loading-status');
+            const barEl = document.getElementById('loading-bar');
+            const pctEl = document.getElementById('loading-pct');
+            const screenEl = document.getElementById('loading-screen');
 
-            const markCoreDone = () => {
-                coreRemaining--;
-                if (coreRemaining <= 0 && onCoreReady) {
-                    const cb = onCoreReady;
-                    onCoreReady = null;
+            const finishLoading = () => {
+                if (statusEl) statusEl.innerText = 'COMPILANDO SHADERS Y ESCENARIO...';
+                if (barEl) barEl.style.width = '100%';
+                if (pctEl) pctEl.innerText = '100%';
+                if (onAllReady) {
+                    const cb = onAllReady;
+                    onAllReady = null;
                     cb();
                 }
+                setTimeout(() => {
+                    if (screenEl) {
+                        screenEl.style.opacity = '0';
+                        setTimeout(() => { screenEl.style.display = 'none'; }, 480);
+                    }
+                }, 150);
             };
 
-            coreModels.forEach(name => {
+            if (typeof THREE.GLTFLoader === 'undefined') {
+                finishLoading();
+                return;
+            }
+
+            const loader = new THREE.GLTFLoader();
+            const allModels = ['monster', 'door', 'crate', 'flashlight', 'battery', 'key', 'player'];
+            const progressMap = {};
+            allModels.forEach(m => progressMap[m] = 0);
+            let doneCount = 0;
+
+            const updateBar = (currentName) => {
+                let sum = 0;
+                for (const k of allModels) sum += progressMap[k];
+                const pct = Math.min(99, Math.round((sum / allModels.length) * 100));
+                if (barEl) barEl.style.width = pct + '%';
+                if (pctEl) pctEl.innerText = pct + '%';
+                if (statusEl) statusEl.innerText = `CARGANDO MODELOS 3D (${doneCount}/${allModels.length}): ${currentName.toUpperCase()}.GLB`;
+            };
+
+            allModels.forEach(name => {
                 loader.load(
                     `assets/models/${name}.glb`,
                     gltf => {
                         glbCache[name] = { scene: gltf.scene, animations: gltf.animations || [] };
-                        markCoreDone();
+                        progressMap[name] = 1;
+                        doneCount++;
+                        updateBar(name);
+                        if (doneCount >= allModels.length) finishLoading();
                     },
-                    undefined,
-                    () => { markCoreDone(); }
+                    xhr => {
+                        if (xhr && xhr.lengthComputable && xhr.total > 0) {
+                            progressMap[name] = Math.min(0.98, xhr.loaded / xhr.total);
+                            updateBar(name);
+                        }
+                    },
+                    () => {
+                        progressMap[name] = 1;
+                        doneCount++;
+                        updateBar(name);
+                        if (doneCount >= allModels.length) finishLoading();
+                    }
                 );
             });
-
-            // Cargar player.glb (59MB) en segundo plano sin bloquear el arranque del menú
-            loader.load(
-                'assets/models/player.glb',
-                gltf => {
-                    glbCache['player'] = { scene: gltf.scene, animations: gltf.animations || [] };
-                    if (player && playerBodyGroup) {
-                        const glbPlayer = cloneNormalizedGLB('player', 1.82, 'ground');
-                        if (glbPlayer) {
-                            const wasVisible = playerBodyGroup.visible;
-                            if (flashModel && flashModel.parent && flashModel.parent !== playerPivot) {
-                                playerPivot.add(flashModel);
-                            }
-                            player.remove(playerBodyGroup);
-                            playerBodyGroup = glbPlayer.group;
-                            playerBodyGroup.rotation.y = Math.PI;
-                            playerBodyGroup.visible = wasVisible;
-                            player.add(playerBodyGroup);
-                            if (!isFirstPerson && flashModel) {
-                                playerBodyGroup.add(flashModel);
-                                flashModel.position.set(-0.28, 1.15, 0.35);
-                                flashModel.rotation.set(0, Math.PI, 0);
-                            }
-                        }
-                    }
-                },
-                undefined,
-                () => {}
-            );
         }
 
-                // --- SISTEMA MULTIJUGADOR P2P GRATUITO CON LOBBY (PeerJS WebRTC) ---
+        // --- SISTEMA MULTIJUGADOR P2P GRATUITO CON LOBBY (PeerJS WebRTC) ---
         let mpActive = false;
         let mpIsHost = false;
         let mpMatchStarted = false;
@@ -2120,12 +2137,10 @@
                 scene.add(new THREE.HemisphereLight(0x606e80, 0x262220, 0.55));
                 scene.add(new THREE.AmbientLight(0x7c808a)); 
 
-                loadLevel();
-                // Precargar los 7 modelos .glb de Blender y refrescar el nivel inicial automáticamente
+                // Cargar todos los modelos .glb antes de mostrar el menú y precompilar shaders WebGL
                 preloadAllGLBModels(() => {
-                    if (!isGameActive && !mpActive) {
-                        loadLevel();
-                    }
+                    loadLevel();
+                    try { renderer.compile(scene, camera); } catch(e) {}
                 });
 
                 window.addEventListener('resize', onResize);
@@ -2885,6 +2900,7 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
         function createDoor(x, z, color, isExit, floorIdx = 0) {
             const glbDoor = cloneNormalizedGLB('door', 2.6, 'ground');
             if (glbDoor) {
+                glbDoor.root.rotation.y = Math.PI / 2;
                 const grp = glbDoor.group;
                 const horrorColor = getHorrorColor(color);
                 const led = new THREE.Mesh(
@@ -4088,6 +4104,10 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
                 playerBodyGroup.userData.limbs.rightHand.add(flashModel);
                 flashModel.position.set(0, -0.02, -0.05);
                 flashModel.rotation.set(-Math.PI / 2 + 0.16, 0, 0);
+            } else if (playerBodyGroup) {
+                playerBodyGroup.add(flashModel);
+                flashModel.position.set(0.32, 1.15, -0.35);
+                flashModel.rotation.set(0, 0, 0);
             } else {
                 playerPivot.add(flashModel);
             }
@@ -4458,6 +4478,10 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
                         playerBodyGroup.userData.limbs.rightHand.add(flashModel);
                         flashModel.position.set(0, -0.02, -0.05);
                         flashModel.rotation.set(-Math.PI / 2 + 0.16, 0, 0);
+                    } else if (playerBodyGroup) {
+                        playerBodyGroup.add(flashModel);
+                        flashModel.position.set(0.32, 1.15, -0.35);
+                        flashModel.rotation.set(0, 0, 0);
                     }
                 }
             }
@@ -4591,11 +4615,28 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
 
             // Animación real de caminata / carrera del personaje en 3ª persona
             if (playerBodyGroup) {
-                animateSurvivorLimbs(playerBodyGroup, isMoving && localCanControl, isRunningState && localCanControl, hasFlashlight, delta);
-                // Inclinar ligeramente el brazo con linterna según la mira vertical
-                if (!isFirstPerson && hasFlashlight && playerBodyGroup.userData.limbs) {
-                    const pitchVal = playerPivot ? playerPivot.rotation.x : 0;
-                    playerBodyGroup.userData.limbs.armR.rotation.x += pitchVal * 0.85;
+                if (playerBodyGroup.userData && playerBodyGroup.userData.limbs) {
+                    animateSurvivorLimbs(playerBodyGroup, isMoving && localCanControl, isRunningState && localCanControl, hasFlashlight, delta);
+                    if (!isFirstPerson && hasFlashlight) {
+                        const pitchVal = playerPivot ? playerPivot.rotation.x : 0;
+                        playerBodyGroup.userData.limbs.armR.rotation.x += pitchVal * 0.85;
+                    }
+                } else {
+                    // Animación procedural orgánica para player.glb estático (paso, balanceo de hombros e inclinación al correr)
+                    if (isMoving && localCanControl) {
+                        const bounce = Math.abs(Math.sin(fpBobPhase)) * (isRunningState ? 0.085 : 0.045);
+                        const sway = Math.cos(fpBobPhase * 0.5) * (isRunningState ? 0.05 : 0.025);
+                        playerBodyGroup.position.y = THREE.MathUtils.lerp(playerBodyGroup.position.y, bounce, 0.3);
+                        playerBodyGroup.rotation.z = THREE.MathUtils.lerp(playerBodyGroup.rotation.z, sway, 0.25);
+                        playerBodyGroup.rotation.x = THREE.MathUtils.lerp(playerBodyGroup.rotation.x, isRunningState ? -0.10 : -0.035, 0.15);
+                        playerBodyGroup.scale.y = THREE.MathUtils.lerp(playerBodyGroup.scale.y, 1.0, 0.25);
+                    } else {
+                        const breath = Math.sin(time * 0.0025) * 0.008;
+                        playerBodyGroup.position.y = THREE.MathUtils.lerp(playerBodyGroup.position.y, 0, 0.2);
+                        playerBodyGroup.rotation.z = THREE.MathUtils.lerp(playerBodyGroup.rotation.z, 0, 0.2);
+                        playerBodyGroup.rotation.x = THREE.MathUtils.lerp(playerBodyGroup.rotation.x, 0, 0.2);
+                        playerBodyGroup.scale.y = 1.0 + breath;
+                    }
                 }
             }
 
@@ -4846,7 +4887,7 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
                         next.reset().fadeIn(0.2).play();
                         m.userData.currentAnim = desiredAnim;
                     }
-                    if (m.userData.mixer) m.userData.mixer.timeScale = isStunnedNow ? 0.15 : 1.0;
+                    if (m.userData.mixer) m.userData.mixer.timeScale = isStunnedNow ? 0.15 : (desiredAnim === 'run' ? 1.4 : 1.15);
                 }
                 if (m.userData.limbs) {
                     const L = m.userData.limbs;
@@ -5015,7 +5056,7 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
                     m.rotation.z = 0;
 
                     if (distToPlayer > 1.2 && finalMoveDir.lengthSq() > 0.001) {
-                        const moveDist = 3.5 * dt;
+                        const moveDist = 5.8 * dt;
                         const moveDelta = finalMoveDir.clone().multiplyScalar(moveDist);
 
                         // 1. Deslizamiento en X con colisión de pared AABB continua
