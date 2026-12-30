@@ -2061,16 +2061,20 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
 
                 if (level === 1) {
                     fC.sort(() => Math.random() - 0.5);
-                    let flashSpawn = fC.find(p => (p.x + p.z > 3) && (p.x + p.z < 12));
-                    if (!flashSpawn && fC.length > 0) flashSpawn = fC[0];
-                    if (flashSpawn) {
-                        const itemFlash = crearModeloLinternaSuelo();
-                        itemFlash.position.set(flashSpawn.x * WALL_SIZE, 0.2, flashSpawn.z * WALL_SIZE);
-                        itemFlash.onBeforeRender = function() { this.rotation.y += 0.02; };
-                        itemFlash.userData = { type: 'item_flashlight' };
-                        scene.add(itemFlash); objects.push(itemFlash);
-                        showMessage("BUSCA UNA FUENTE DE LUZ");
+                    const flashCount = mpActive ? 3 : 1;
+                    for (let fl = 0; fl < flashCount; fl++) {
+                        let flashIdx = fC.findIndex(p => (p.x + p.z > 3) && (p.x + p.z < 12));
+                        if (flashIdx === -1 && fC.length > 0) flashIdx = 0;
+                        if (flashIdx !== -1) {
+                            const flashSpawn = fC.splice(flashIdx, 1)[0];
+                            const itemFlash = crearModeloLinternaSuelo();
+                            itemFlash.position.set(flashSpawn.x * WALL_SIZE, 0.2, flashSpawn.z * WALL_SIZE);
+                            itemFlash.onBeforeRender = function() { this.rotation.y += 0.02; };
+                            itemFlash.userData = { type: 'item_flashlight' };
+                            scene.add(itemFlash); objects.push(itemFlash);
+                        }
                     }
+                    showMessage("BUSCA UNA FUENTE DE LUZ");
                 }
 
                 const numCrates = 3 + level;
@@ -2096,7 +2100,8 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
                 } 
 
                 if(fC.length > 0) { const p = fC.splice(Math.floor(Math.random()*fC.length), 1)[0]; createKey(p.x, p.z, exitColor, 0); }
-                for(let i=0; i<3; i++) {
+                const batCount = mpActive ? 5 : 3;
+                for(let i=0; i<batCount; i++) {
                     if(fC.length > 0) { const p = fC.splice(Math.floor(Math.random()*fC.length), 1)[0]; createBattery(p.x, p.z, 0); }
                 }
             } else {
@@ -3839,7 +3844,15 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
                     collectObject(o, i);
                 }
                 else if(o.userData.type === 'item_flashlight' && d < 1.5) {
-                    playSound('item'); 
+                    playSound('item');
+                    if (hasFlashlight) {
+                        batteryCount++;
+                        const batCounter = domBatteryCount || document.getElementById('battery-count');
+                        if(batCounter) batCounter.innerText = `[${batteryCount}]`;
+                        showMessage("LINTERNA EXTRA -> +1 PILA [R]");
+                        collectObject(o, i);
+                        continue;
+                    }
                     hasFlashlight = true; 
                     battery = 30 + (Math.random() * 70);
                     
