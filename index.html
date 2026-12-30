@@ -767,60 +767,169 @@
             }
         }
 
+        // --- ESCULPIDO ORGÁNICO PROCEDURAL (DEFORMACIÓN DE VÉRTICES ESTILO BLENDER) ---
+        function sculptOrganic(geo, amp = 0.03, freq = 6.0, seed = 1.0) {
+            const pos = geo.attributes.position;
+            for (let i = 0; i < pos.count; i++) {
+                const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+                const n = Math.sin(x * freq + seed) * Math.cos(y * freq * 1.13 + seed * 1.7) * Math.sin(z * freq * 0.91 - seed);
+                const n2 = Math.cos((x + y) * freq * 1.9 + seed) * 0.4;
+                const d = (n + n2) * amp;
+                const len = Math.sqrt(x*x + y*y + z*z) || 1;
+                pos.setXYZ(i, x + (x/len) * d, y + (y/len) * d, z + (z/len) * d);
+            }
+            geo.computeVertexNormals();
+            return geo;
+        }
+
+        function createRottenWoodPBR() {
+            const S = 256;
+            const cA = document.createElement('canvas'); cA.width = S; cA.height = S;
+            const ctxA = cA.getContext('2d');
+            const cB = document.createElement('canvas'); cB.width = S; cB.height = S;
+            const ctxB = cB.getContext('2d');
+
+            ctxA.fillStyle = '#3b2818'; ctxA.fillRect(0, 0, S, S);
+            ctxB.fillStyle = '#808080'; ctxB.fillRect(0, 0, S, S);
+
+            // Tablones horizontales podridos con veta y musgo
+            for (let row = 0; row < 4; row++) {
+                const y0 = row * 64;
+                const tone = 42 + Math.floor(Math.random() * 24);
+                ctxA.fillStyle = `rgb(${tone + 16}, ${tone + 4}, ${tone - 10})`;
+                ctxA.fillRect(0, y0 + 2, S, 60);
+                // Vetas de madera
+                for (let g = 0; g < 90; g++) {
+                    const gy = y0 + 3 + Math.random() * 58;
+                    ctxA.fillStyle = Math.random() > 0.5 ? 'rgba(18,10,5,0.45)' : 'rgba(95,68,42,0.22)';
+                    ctxA.fillRect(0, gy, S, 1 + Math.random() * 2);
+                    ctxB.fillStyle = Math.random() > 0.5 ? '#555555' : '#aaaaaa';
+                    ctxB.fillRect(0, gy, S, 1.5);
+                }
+                // Separación oscura entre tablas
+                ctxA.fillStyle = '#0e0804'; ctxA.fillRect(0, y0, S, 3);
+                ctxB.fillStyle = '#151515'; ctxB.fillRect(0, y0, S, 4);
+                // Clavos oxidados en los bordes
+                for (const nx of [14, S - 14]) {
+                    ctxA.fillStyle = '#1a120d';
+                    ctxA.beginPath(); ctxA.arc(nx, y0 + 18, 3.5, 0, Math.PI * 2); ctxA.fill();
+                    ctxA.beginPath(); ctxA.arc(nx, y0 + 46, 3.5, 0, Math.PI * 2); ctxA.fill();
+                }
+            }
+            // Manchas de humedad, podredumbre y moho verdoso
+            for (let m = 0; m < 10; m++) {
+                const mx = Math.random() * S, my = Math.random() * S, mr = 18 + Math.random() * 40;
+                const grad = ctxA.createRadialGradient(mx, my, 2, mx, my, mr);
+                grad.addColorStop(0, m % 2 === 0 ? 'rgba(14, 24, 12, 0.55)' : 'rgba(12, 8, 5, 0.65)');
+                grad.addColorStop(1, 'rgba(0,0,0,0)');
+                ctxA.fillStyle = grad;
+                ctxA.beginPath(); ctxA.arc(mx, my, mr, 0, Math.PI * 2); ctxA.fill();
+            }
+
+            const map = new THREE.CanvasTexture(cA);
+            const bumpMap = new THREE.CanvasTexture(cB);
+            return new THREE.MeshStandardMaterial({ map, bumpMap, bumpScale: 0.08, roughness: 0.94, metalness: 0.04 });
+        }
+
+        function createFabricTexture(baseHex, stripeHex, hasZipper = false) {
+            const S = 256;
+            const c = document.createElement('canvas'); c.width = S; c.height = S;
+            const ctx = c.getContext('2d');
+            ctx.fillStyle = baseHex; ctx.fillRect(0, 0, S, S);
+            // Trama de tela / arrugas
+            for (let i = 0; i < 6000; i++) {
+                ctx.fillStyle = Math.random() > 0.5 ? 'rgba(255,255,255,0.045)' : 'rgba(0,0,0,0.09)';
+                ctx.fillRect(Math.random() * S, Math.random() * S, 3, 1);
+            }
+            // Pliegues suaves de ropa
+            for (let f = 0; f < 10; f++) {
+                const fy = Math.random() * S;
+                const grad = ctx.createLinearGradient(0, fy, 0, fy + 22);
+                grad.addColorStop(0, 'rgba(0,0,0,0)');
+                grad.addColorStop(0.5, 'rgba(0,0,0,0.28)');
+                grad.addColorStop(1, 'rgba(0,0,0,0)');
+                ctx.fillStyle = grad;
+                ctx.fillRect(0, fy, S, 22);
+            }
+            // Costuras y bolsillos
+            ctx.strokeStyle = stripeHex; ctx.lineWidth = 2;
+            ctx.strokeRect(24, 130, 68, 72);
+            ctx.strokeRect(164, 130, 68, 72);
+            if (hasZipper) {
+                ctx.fillStyle = '#111'; ctx.fillRect(S/2 - 4, 0, 8, S);
+                ctx.fillStyle = '#888';
+                for (let zy = 6; zy < S; zy += 10) ctx.fillRect(S/2 - 2, zy, 4, 4);
+            }
+            // Suciedad de barro en la parte baja
+            const dirt = ctx.createLinearGradient(0, S - 60, 0, S);
+            dirt.addColorStop(0, 'rgba(22,16,10,0)');
+            dirt.addColorStop(1, 'rgba(22,16,10,0.75)');
+            ctx.fillStyle = dirt; ctx.fillRect(0, S - 60, S, 60);
+            const tex = new THREE.CanvasTexture(c);
+            tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+            return tex;
+        }
+
         function buildAAASurvivorMesh(suitHex, visorHex) {
             const grp = new THREE.Group();
-            const matSuit = new THREE.MeshStandardMaterial({ color: suitHex, roughness: 0.65, metalness: 0.15 });
-            const matArmor = new THREE.MeshStandardMaterial({ color: 0x1b1f26, roughness: 0.5, metalness: 0.55 });
-            const matBoots = new THREE.MeshStandardMaterial({ color: 0x121214, roughness: 0.85, metalness: 0.2 });
-            const matHelmet = new THREE.MeshStandardMaterial({ color: 0x232830, roughness: 0.4, metalness: 0.6 });
-            const matVisor = new THREE.MeshStandardMaterial({ color: visorHex, emissive: visorHex, emissiveIntensity: 0.65, roughness: 0.1, metalness: 0.9 });
+            const isCoop = (suitHex === 0x13384a);
+            const jacketTex = createFabricTexture(isCoop ? '#1c3a42' : '#2f3528', '#151814', true);
+            const pantsTex = createFabricTexture('#1e2430', '#12151c', false);
+            const packTex = createFabricTexture('#3a2e20', '#1e160d', false);
 
-            // Piernas y botas tácticas
+            const matJacket = new THREE.MeshStandardMaterial({ map: jacketTex, bumpMap: jacketTex, bumpScale: 0.03, roughness: 0.88 });
+            const matPants = new THREE.MeshStandardMaterial({ map: pantsTex, bumpMap: pantsTex, bumpScale: 0.03, roughness: 0.92 });
+            const matSkin = new THREE.MeshStandardMaterial({ color: 0x8d6752, roughness: 0.78 });
+            const matLeather = new THREE.MeshStandardMaterial({ color: 0x1c1510, roughness: 0.72, metalness: 0.12 });
+            const matPack = new THREE.MeshStandardMaterial({ map: packTex, roughness: 0.9 });
+            const matHood = new THREE.MeshStandardMaterial({ map: jacketTex, roughness: 0.92, side: THREE.DoubleSide });
+
+            // Piernas orgánicas con jeans desgastados y botas de cuero
             for (const side of [-1, 1]) {
-                const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.08, 0.72, 10), matSuit);
-                leg.position.set(side * 0.14, 0.44, 0);
-                const kneePad = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, 0.14), matArmor);
-                kneePad.position.set(side * 0.14, 0.45, -0.05);
-                const boot = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.14, 0.28), matBoots);
-                boot.position.set(side * 0.14, 0.07, -0.04);
-                grp.add(leg, kneePad, boot);
+                const thigh = new THREE.Mesh(sculptOrganic(new THREE.CylinderGeometry(0.105, 0.088, 0.44, 12, 6), 0.012, 8, side * 2), matPants);
+                thigh.position.set(side * 0.13, 0.64, 0);
+                const calf = new THREE.Mesh(sculptOrganic(new THREE.CylinderGeometry(0.085, 0.072, 0.40, 12, 6), 0.01, 8, side * 3), matPants);
+                calf.position.set(side * 0.13, 0.28, 0.02);
+                const boot = new THREE.Mesh(sculptOrganic(new THREE.SphereGeometry(0.11, 12, 8), 0.012, 7, side), matLeather);
+                boot.scale.set(0.85, 0.65, 1.45);
+                boot.position.set(side * 0.13, 0.07, -0.04);
+                grp.add(thigh, calf, boot);
             }
 
-            // Torso con chaleco táctico, hombreras y mochila de radio
-            const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.21, 0.68, 12), matSuit);
-            torso.scale.set(1.15, 1, 0.78);
-            torso.position.y = 1.08;
-            const vest = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.48, 0.34), matArmor);
-            vest.position.y = 1.12;
-            const pack = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.44, 0.20), matArmor);
-            pack.position.set(0, 1.14, 0.24);
-            const antenna = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.012, 0.45, 6), matBoots);
-            antenna.position.set(0.12, 1.52, 0.28);
-            grp.add(torso, vest, pack, antenna);
+            // Chaqueta orgánica con pliegues, cinturón y mochila de lona gastada
+            const torso = new THREE.Mesh(sculptOrganic(new THREE.CylinderGeometry(0.24, 0.21, 0.68, 16, 10), 0.018, 7, 1.2), matJacket);
+            torso.scale.set(1.12, 1.0, 0.76);
+            torso.position.y = 1.12;
+            const belt = new THREE.Mesh(new THREE.CylinderGeometry(0.225, 0.225, 0.07, 16), matLeather);
+            belt.scale.set(1.14, 1, 0.8);
+            belt.position.y = 0.83;
+            const backpack = new THREE.Mesh(sculptOrganic(new THREE.SphereGeometry(0.22, 14, 10), 0.022, 6, 4.1), matPack);
+            backpack.scale.set(0.95, 1.25, 0.62);
+            backpack.position.set(0, 1.16, 0.24);
+            grp.add(torso, belt, backpack);
 
-            // Hombreras y brazos
+            // Mangas de chaqueta esculpidas + manos
             for (const side of [-1, 1]) {
-                const pauldron = new THREE.Mesh(new THREE.SphereGeometry(0.13, 10, 8), matArmor);
-                pauldron.position.set(side * 0.32, 1.32, 0);
-                const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.065, 0.58, 8), matSuit);
-                arm.position.set(side * 0.33, 1.02, -0.04);
-                arm.rotation.x = 0.15;
-                const glove = new THREE.Mesh(new THREE.SphereGeometry(0.07, 8, 8), matBoots);
-                glove.position.set(side * 0.33, 0.72, -0.1);
-                grp.add(pauldron, arm, glove);
+                const shoulder = new THREE.Mesh(sculptOrganic(new THREE.SphereGeometry(0.115, 10, 8), 0.012, 7, side), matJacket);
+                shoulder.position.set(side * 0.29, 1.35, 0);
+                const sleeve = new THREE.Mesh(sculptOrganic(new THREE.CylinderGeometry(0.085, 0.068, 0.56, 10, 6), 0.012, 9, side + 5), matJacket);
+                sleeve.position.set(side * 0.31, 1.06, -0.05);
+                sleeve.rotation.x = 0.16;
+                const hand = new THREE.Mesh(sculptOrganic(new THREE.SphereGeometry(0.062, 10, 8), 0.008, 9, side), matSkin);
+                hand.position.set(side * 0.31, 0.76, -0.11);
+                grp.add(shoulder, sleeve, hand);
             }
 
-            // Casco táctico redondeado + visor reflectante
-            const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.11, 0.14, 10), matBoots);
-            neck.position.y = 1.44;
-            const helmet = new THREE.Mesh(new THREE.SphereGeometry(0.22, 14, 12), matHelmet);
-            helmet.scale.set(1, 1.05, 1.08);
-            helmet.position.y = 1.62;
-            const visor = new THREE.Mesh(new THREE.BoxGeometry(0.30, 0.11, 0.12), matVisor);
-            visor.position.set(0, 1.62, -0.18);
-            const rim = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.04, 0.16), matArmor);
-            rim.position.set(0, 1.71, -0.16);
-            grp.add(neck, helmet, visor, rim);
+            // Cabeza orgánica esculpida + capucha desgastada de tela
+            const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.095, 0.14, 10), matSkin);
+            neck.position.y = 1.48;
+            const head = new THREE.Mesh(sculptOrganic(new THREE.SphereGeometry(0.165, 16, 14), 0.01, 6, 2.3), matSkin);
+            head.scale.set(0.92, 1.12, 0.98);
+            head.position.y = 1.63;
+            const hood = new THREE.Mesh(sculptOrganic(new THREE.SphereGeometry(0.205, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.72), 0.018, 7, 3.3), matHood);
+            hood.rotation.x = -0.35;
+            hood.position.set(0, 1.65, 0.03);
+            grp.add(neck, head, hood);
 
             grp.traverse(c => { if (c.isMesh) { c.castShadow = true; c.receiveShadow = true; } });
             return grp;
@@ -1409,24 +1518,27 @@
                 ctxB.beginPath(); ctxB.moveTo(g, 0); ctxB.lineTo(g, S); ctxB.stroke();
             }
 
-            // Charcos húmedos reflectantes espejo (roughness 0.015 en el centro -> reflejan linterna y luces)
-            for (let p = 0; p < 7; p++) {
-                const px = 55 + Math.random() * (S - 110);
-                const py = 55 + Math.random() * (S - 110);
-                const pr = 52 + Math.random() * 88;
-                const pGradA = ctxA.createRadialGradient(px, py, 8, px, py, pr);
-                pGradA.addColorStop(0, 'rgba(12, 18, 24, 0.72)');
-                pGradA.addColorStop(0.75, 'rgba(16, 22, 28, 0.45)');
-                pGradA.addColorStop(1, 'rgba(16, 22, 28, 0)');
-                ctxA.fillStyle = pGradA;
-                ctxA.beginPath(); ctxA.arc(px, py, pr, 0, Math.PI * 2); ctxA.fill();
+            // Charcos orgánicos irregulares que SOLO brillan cuando les da la linterna o las ampolletas
+            for (let p = 0; p < 5; p++) {
+                const px = 70 + Math.random() * (S - 140);
+                const py = 70 + Math.random() * (S - 140);
+                for (let blob = 0; blob < 3; blob++) {
+                    const bx = px + (Math.random() - 0.5) * 45;
+                    const by = py + (Math.random() - 0.5) * 45;
+                    const br = 35 + Math.random() * 55;
+                    const pGradA = ctxA.createRadialGradient(bx, by, 4, bx, by, br);
+                    pGradA.addColorStop(0, 'rgba(8, 10, 12, 0.65)');
+                    pGradA.addColorStop(1, 'rgba(8, 10, 12, 0)');
+                    ctxA.fillStyle = pGradA;
+                    ctxA.beginPath(); ctxA.arc(bx, by, br, 0, Math.PI * 2); ctxA.fill();
 
-                const pGradR = ctxR.createRadialGradient(px, py, 8, px, py, pr);
-                pGradR.addColorStop(0, 'rgba(4, 4, 4, 1.0)');
-                pGradR.addColorStop(0.65, 'rgba(14, 14, 14, 0.95)');
-                pGradR.addColorStop(1, 'rgba(235, 235, 235, 0)');
-                ctxR.fillStyle = pGradR;
-                ctxR.beginPath(); ctxR.arc(px, py, pr, 0, Math.PI * 2); ctxR.fill();
+                    const pGradR = ctxR.createRadialGradient(bx, by, 4, bx, by, br);
+                    pGradR.addColorStop(0, 'rgba(16, 16, 16, 0.95)');
+                    pGradR.addColorStop(0.7, 'rgba(42, 42, 42, 0.85)');
+                    pGradR.addColorStop(1, 'rgba(240, 240, 240, 0)');
+                    ctxR.fillStyle = pGradR;
+                    ctxR.beginPath(); ctxR.arc(bx, by, br, 0, Math.PI * 2); ctxR.fill();
+                }
             }
 
             const map = new THREE.CanvasTexture(cAlb);
@@ -1458,11 +1570,10 @@
             matFloor = new THREE.MeshStandardMaterial({
                 map: floorPBR.map,
                 bumpMap: floorPBR.bumpMap,
-                bumpScale: 0.09,
+                bumpScale: 0.08,
                 roughnessMap: floorPBR.roughnessMap,
-                roughness: 1.0,
-                metalness: 0.32,
-                envMapIntensity: 2.5
+                roughness: 0.95,
+                metalness: 0.08
             });
             matCeiling = new THREE.MeshStandardMaterial({
                 map: texCeiling,
@@ -1801,23 +1912,10 @@
                 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
                 document.body.appendChild(renderer.domElement);
 
-                // Mapa de entorno PMREM procedural (reflejos reales en charcos y metales -> 0ms por frame)
-                try {
-                    const pmrem = new THREE.PMREMGenerator(renderer);
-                    const envScene = new THREE.Scene();
-                    envScene.background = new THREE.Color(0x090c12);
-                    const stripMatWarm = new THREE.MeshBasicMaterial({ color: 0xffb866 });
-                    const stripMatCool = new THREE.MeshBasicMaterial({ color: 0x6688aa });
-                    const s1 = new THREE.Mesh(new THREE.BoxGeometry(6, 0.3, 1.2), stripMatWarm); s1.position.set(0, 4, -5); envScene.add(s1);
-                    const s2 = new THREE.Mesh(new THREE.BoxGeometry(6, 0.3, 1.2), stripMatCool); s2.position.set(0, 4, 5); envScene.add(s2);
-                    const s3 = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.3, 6), stripMatCool); s3.position.set(5, 3.5, 0); envScene.add(s3);
-                    const s4 = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.3, 6), stripMatWarm); s4.position.set(-5, 3.5, 0); envScene.add(s4);
-                    scene.environment = pmrem.fromScene(envScene, 0.04).texture;
-                    pmrem.dispose();
-                } catch(e) {}
-
-                scene.add(new THREE.HemisphereLight(0x6e88ad, 0x2a2420, 0.95));
-                scene.add(new THREE.AmbientLight(0x4c5060)); 
+                // Sin envMap artificial brillante para que los charcos SOLO reflejen la linterna y luces reales
+                scene.environment = null;
+                scene.add(new THREE.HemisphereLight(0x283242, 0x100c09, 0.28));
+                scene.add(new THREE.AmbientLight(0x181a20)); 
 
                 loadLevel();
 
@@ -2290,42 +2388,34 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
         // --- OBJETOS ---
         createCrate.geometry = null; 
 
+        let matRottenWoodGlobal = null;
         function createCrate(x, z, floorIdx = 0) {
+            if (!matRottenWoodGlobal) matRottenWoodGlobal = createRottenWoodPBR();
             const crate = new THREE.Group();
-            const matSteel = new THREE.MeshStandardMaterial({ color: 0x25282d, roughness: 0.45, metalness: 0.78 });
-            const core = new THREE.Mesh(new THREE.BoxGeometry(1.22, 1.22, 1.22), matWoodPanel);
+            const coreGeo = sculptOrganic(new THREE.BoxGeometry(1.18, 1.14, 1.18, 4, 4, 4), 0.025, 5.0, Math.random() * 10);
+            const core = new THREE.Mesh(coreGeo, matRottenWoodGlobal);
             core.castShadow = true; core.receiveShadow = true;
             crate.add(core);
 
-            // Marco metálico reforzado en las 12 aristas
-            const barGeoY = new THREE.BoxGeometry(0.11, 1.32, 0.11);
-            const barGeoX = new THREE.BoxGeometry(1.32, 0.11, 0.11);
-            const barGeoZ = new THREE.BoxGeometry(0.11, 0.11, 1.32);
-            for (const sx of [-0.61, 0.61]) {
-                for (const sz of [-0.61, 0.61]) {
-                    const post = new THREE.Mesh(barGeoY, matSteel);
-                    post.position.set(sx, 0, sz); post.castShadow = true;
-                    crate.add(post);
+            // Tablones exteriores ligeramente torcidos y podridos
+            const plankGeo = new THREE.BoxGeometry(1.24, 0.14, 0.05);
+            for (const side of [-0.60, 0.60]) {
+                for (const py of [-0.46, 0.46]) {
+                    const p = new THREE.Mesh(plankGeo, matRottenWoodGlobal);
+                    p.position.set(0, py, side);
+                    p.rotation.z = (Math.random() - 0.5) * 0.05;
+                    p.castShadow = true;
+                    crate.add(p);
                 }
+                const diag = new THREE.Mesh(new THREE.BoxGeometry(1.36, 0.12, 0.045), matRottenWoodGlobal);
+                diag.position.set(0, 0, side * 1.02);
+                diag.rotation.z = Math.PI / 4 + (Math.random() - 0.5) * 0.04;
+                crate.add(diag);
             }
-            for (const sy of [-0.61, 0.61]) {
-                for (const sz of [-0.61, 0.61]) {
-                    const bx = new THREE.Mesh(barGeoX, matSteel);
-                    bx.position.set(0, sy, sz); crate.add(bx);
-                }
-                for (const sx of [-0.61, 0.61]) {
-                    const bz = new THREE.Mesh(barGeoZ, matSteel);
-                    bz.position.set(sx, sy, 0); crate.add(bz);
-                }
-            }
-            // Travesaño diagonal de refuerzo
-            const diag = new THREE.Mesh(new THREE.BoxGeometry(1.45, 0.09, 0.04), matSteel);
-            diag.position.set(0, 0, 0.62); diag.rotation.z = Math.PI / 4;
-            crate.add(diag);
 
             const offX = (Math.random() - 0.5) * 0.5; 
             const offZ = (Math.random() - 0.5) * 0.5;
-            crate.position.set(x*WALL_SIZE + offX, 0.66 + floorIdx * FLOOR_HEIGHT, z*WALL_SIZE + offZ);
+            crate.position.set(x*WALL_SIZE + offX, 0.58 + floorIdx * FLOOR_HEIGHT, z*WALL_SIZE + offZ);
             crate.rotation.y = Math.random() * Math.PI;
             scene.add(crate);
             collidables.push(crate);
@@ -2561,55 +2651,43 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
         }
 
         function createDoor(x, z, color, isExit, floorIdx = 0) {
+            if (!matRottenWoodGlobal) matRottenWoodGlobal = createRottenWoodPBR();
             const grp = new THREE.Group();
             const horrorColor = getHorrorColor(color);
-            const matSteelFrame = new THREE.MeshStandardMaterial({ color: 0x1a1d22, roughness: 0.45, metalness: 0.82 });
-            const matBlastDoor = new THREE.MeshStandardMaterial({ color: 0x2a2d32, roughness: 0.5, metalness: 0.72 });
+            const matRust = new THREE.MeshStandardMaterial({ color: 0x33221a, roughness: 0.85, metalness: 0.45 });
             const matAccent = new THREE.MeshStandardMaterial({
-                color: horrorColor, roughness: 0.25, metalness: 0.7,
-                emissive: horrorColor, emissiveIntensity: 0.55
+                color: horrorColor, roughness: 0.4, metalness: 0.35,
+                emissive: horrorColor, emissiveIntensity: 0.45
             });
 
-            // Marco pesado blindado de acero (izquierda, derecha, dintel superior)
-            const jambL = new THREE.Mesh(new THREE.BoxGeometry(0.18, 2.5, 0.36), matSteelFrame); jambL.position.set(-0.68, 1.25, 0);
-            const jambR = new THREE.Mesh(new THREE.BoxGeometry(0.18, 2.5, 0.36), matSteelFrame); jambR.position.set(0.68, 1.25, 0);
-            const header = new THREE.Mesh(new THREE.BoxGeometry(1.54, 0.22, 0.38), matSteelFrame); header.position.set(0, 2.45, 0);
+            // Marco de madera podrida gruesa
+            const jambL = new THREE.Mesh(sculptOrganic(new THREE.BoxGeometry(0.18, 2.45, 0.34, 2, 6, 2), 0.015, 6, 1), matRottenWoodGlobal); jambL.position.set(-0.66, 1.22, 0);
+            const jambR = new THREE.Mesh(sculptOrganic(new THREE.BoxGeometry(0.18, 2.45, 0.34, 2, 6, 2), 0.015, 6, 2), matRottenWoodGlobal); jambR.position.set(0.66, 1.22, 0);
+            const header = new THREE.Mesh(sculptOrganic(new THREE.BoxGeometry(1.50, 0.22, 0.36, 4, 2, 2), 0.015, 6, 3), matRottenWoodGlobal); header.position.set(0, 2.42, 0);
             grp.add(jambL, jambR, header);
 
-            // Hoja blindada de búnker con 3 barras de refuerzo horizontales
-            const panel = new THREE.Mesh(new THREE.BoxGeometry(1.18, 2.34, 0.14), matBlastDoor);
-            panel.position.set(0, 1.18, -0.02);
+            // Puerta de tablones podridos y arqueados
+            const panel = new THREE.Mesh(sculptOrganic(new THREE.BoxGeometry(1.16, 2.30, 0.12, 4, 8, 2), 0.018, 5, 4), matRottenWoodGlobal);
+            panel.position.set(0, 1.16, -0.02);
             panel.castShadow = true; panel.receiveShadow = true;
             grp.add(panel);
 
-            for (const ry of [0.35, 1.18, 2.02]) {
-                const rib = new THREE.Mesh(new THREE.BoxGeometry(1.16, 0.12, 0.20), matSteelFrame);
-                rib.position.set(0, ry, 0.02);
-                grp.add(rib);
+            // Bisagras y refuerzos de hierro oxidado viejos
+            for (const ry of [0.45, 1.85]) {
+                const strap = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.10, 0.16), matRust);
+                strap.position.set(-0.08, ry, 0.01);
+                grp.add(strap);
             }
 
-            // Mirilla con barrotes metálicos
-            const windowBack = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.32, 0.06), new THREE.MeshBasicMaterial({ color: 0x050507 }));
-            windowBack.position.set(0, 1.65, 0.06);
-            grp.add(windowBack);
-            for (const bx of [-0.14, 0, 0.14]) {
-                const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.32, 6), matSteelFrame);
-                bar.position.set(bx, 1.65, 0.09);
-                grp.add(bar);
-            }
+            // Marca de pintura/sangre del color de la llave + picaporte oxidado
+            const mark1 = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.09, 0.03), matAccent);
+            mark1.position.set(0, 1.35, 0.07); mark1.rotation.z = 0.72;
+            const mark2 = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.09, 0.03), matAccent);
+            mark2.position.set(0, 1.35, 0.07); mark2.rotation.z = -0.78;
+            const knob = new THREE.Mesh(sculptOrganic(new THREE.SphereGeometry(0.075, 10, 8), 0.008, 8, 5), matRust);
+            knob.position.set(0.42, 1.06, 0.11);
+            grp.add(mark1, mark2, knob);
 
-            // Palanca industrial + cerradura electrónica con LED del color de la llave
-            const handleBase = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.26, 0.08), matSteelFrame);
-            handleBase.position.set(0.44, 1.05, 0.08);
-            const lever = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.22, 8), matSteelFrame);
-            lever.rotation.z = Math.PI / 2;
-            lever.position.set(0.36, 1.05, 0.15);
-            const lockLed = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.10, 0.08), matAccent);
-            lockLed.position.set(0, 2.45, 0.20);
-            const lockBadge = new THREE.Mesh(new THREE.SphereGeometry(0.055, 10, 10), matAccent);
-            lockBadge.position.set(0.44, 1.13, 0.13);
-            grp.add(handleBase, lever, lockLed, lockBadge);
-            
             const light = new THREE.PointLight(horrorColor, 0.8, 3);
             light.position.set(0, 1.5, 0.5);
             grp.add(light);
@@ -3044,9 +3122,9 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
                     }
                 }
 
-                // Iluminación atmosférica AAA (jugable a oscuras sin linterna, pero tenso y opresivo)
-                scene.add(new THREE.HemisphereLight(0x708bb0, 0x2c2622, 0.95));
-                scene.add(new THREE.AmbientLight(0x4e5262));
+                // Iluminación de terror real: oscura y opresiva, la linterna vuelve a ser esencial
+                scene.add(new THREE.HemisphereLight(0x2a3444, 0x100c09, 0.30));
+                scene.add(new THREE.AmbientLight(0x1a1c22));
 
                 monsters = []; objects = []; collidables = []; walls = [];
                 wallLights = [];
@@ -3427,18 +3505,19 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
             const matEyes = new THREE.MeshBasicMaterial({ color: 0xff0000 });
             const matHeart = new THREE.MeshBasicMaterial({ color: 0xaa0000 });
 
-            // 1. Pelvis / Base del torso
-            const pelvis = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.22, 0.3), matDarkSkin);
+            // 1. Pelvis orgánica esculpida
+            const pelvis = new THREE.Mesh(sculptOrganic(new THREE.SphereGeometry(0.24, 14, 10), 0.035, 7, 1.1), matDarkSkin);
+            pelvis.scale.set(1.05, 0.65, 0.78);
             pelvis.position.y = 0.95;
             grp.add(pelvis);
 
-            // 2. Torso esquelético
+            // 2. Torso orgánico demacrado y encorvado
             const torso = new THREE.Group();
             torso.position.set(0, 1.05, 0);
 
-            // Caja torácica alargada y demacrada
-            const ribcage = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.7, 0.35), matDarkSkin);
-            ribcage.position.set(0, 0.35, 0.05);
+            const ribcage = new THREE.Mesh(sculptOrganic(new THREE.SphereGeometry(0.32, 16, 14), 0.045, 6.5, 2.7), matDarkSkin);
+            ribcage.scale.set(0.85, 1.25, 0.68);
+            ribcage.position.set(0, 0.38, 0.05);
             torso.add(ribcage);
 
             // Columna vertebral y vértebras salientes
@@ -3617,7 +3696,7 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
             player.add(playerBodyGroup);
 
             // Luz sutil de adaptación visual (permite orientarse a oscuras sin linterna sin romper el terror)
-            const eyeAdaptLight = new THREE.PointLight(0x7084a6, 0.65, 7.5);
+            const eyeAdaptLight = new THREE.PointLight(0x4a5870, 0.24, 5.5);
             eyeAdaptLight.position.set(0, 1.5, 0);
             player.add(eyeAdaptLight);
             
