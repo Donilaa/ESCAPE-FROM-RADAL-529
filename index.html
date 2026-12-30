@@ -2780,7 +2780,7 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
         function spawnDroppedItem(kind, wx, wy, wz, netId, savedBattery, isLocalDrop, vx = 0, vy = 0, vz = 0) {
             const unlockTime = isLocalDrop ? (performance.now() + 900) : 0;
             let obj = null;
-            const restOffsetY = (kind === 'flashlight') ? 0.2 : 0.22;
+            const restOffsetY = (kind === 'flashlight') ? 0.065 : 0.22;
 
             if (kind === 'flashlight') {
                 // withLight = false -> 0ms lag, cero recompilación de shaders WebGL
@@ -3067,15 +3067,55 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
 
         // Función para crear el modelo visual de la linterna en el suelo
         function crearModeloLinternaSuelo(withLight = true) {
-            const glbFlash = cloneNormalizedGLB('flashlight', 0.42, 'center');
+            const glbFlash = cloneNormalizedGLB('flashlight', 0.44, 'center');
             if (glbFlash) {
+                // Acostar la linterna en el suelo (el eje +Y del .glb apunta hacia -X)
+                glbFlash.root.rotation.z = Math.PI / 2;
+
+                // Lente brillante en el cabezal
+                const lente = new THREE.Mesh(
+                    new THREE.CircleGeometry(0.055, 12),
+                    new THREE.MeshBasicMaterial({ color: 0xfff5aa })
+                );
+                lente.rotation.y = -Math.PI / 2;
+                lente.position.set(-0.215, 0, 0);
+                glbFlash.group.add(lente);
+
+                // Haz de luz volumétrico proyectado sobre el suelo
+                const beamCone = new THREE.Mesh(
+                    new THREE.ConeGeometry(0.42, 1.5, 14, 1, true),
+                    new THREE.MeshBasicMaterial({
+                        color: 0xffe89a,
+                        transparent: true,
+                        opacity: 0.14,
+                        blending: THREE.AdditiveBlending,
+                        depthWrite: false,
+                        side: THREE.DoubleSide
+                    })
+                );
+                beamCone.rotation.z = -Math.PI / 2;
+                beamCone.position.set(-0.96, 0.02, 0);
+                glbFlash.group.add(beamCone);
+
                 if (withLight) {
-                    const luz = new THREE.PointLight(0xffff88, 1.4, 3.5);
-                    luz.position.set(0, 0.35, 0);
+                    const luz = new THREE.PointLight(0xffe89a, 1.8, 4.5);
+                    luz.position.set(-0.55, 0.28, 0);
                     glbFlash.group.add(luz);
                 } else {
-                    const halo = new THREE.Mesh(new THREE.SphereGeometry(0.24, 8, 8), new THREE.MeshBasicMaterial({ color: 0xffff66, transparent: true, opacity: 0.25 }));
-                    glbFlash.group.add(halo);
+                    // Halo en el suelo sin PointLight (0ms recompilación WebGL)
+                    const groundGlow = new THREE.Mesh(
+                        new THREE.CircleGeometry(0.55, 16),
+                        new THREE.MeshBasicMaterial({
+                            color: 0xffe888,
+                            transparent: true,
+                            opacity: 0.22,
+                            blending: THREE.AdditiveBlending,
+                            depthWrite: false
+                        })
+                    );
+                    groundGlow.rotation.x = -Math.PI / 2;
+                    groundGlow.position.set(-0.65, -0.05, 0);
+                    glbFlash.group.add(groundGlow);
                 }
                 return glbFlash.group;
             }
@@ -3173,8 +3213,8 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
                         if (flashIdx !== -1) {
                             const flashSpawn = fC.splice(flashIdx, 1)[0];
                             const itemFlash = crearModeloLinternaSuelo();
-                            itemFlash.position.set(flashSpawn.x * WALL_SIZE, 0.2, flashSpawn.z * WALL_SIZE);
-                            itemFlash.onBeforeRender = function() { this.rotation.y += 0.02; };
+                            itemFlash.position.set(flashSpawn.x * WALL_SIZE, 0.065, flashSpawn.z * WALL_SIZE);
+                            itemFlash.rotation.y = Math.random() * Math.PI * 2;
                             itemFlash.userData = { type: 'item_flashlight', netId: 'flash_' + level + '_' + fl };
                             scene.add(itemFlash); objects.push(itemFlash);
                         }
@@ -3223,8 +3263,8 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
                         if (flashIdx !== -1) {
                             const flashSpawn = cand0.f.splice(flashIdx, 1)[0];
                             const itemFlash = crearModeloLinternaSuelo();
-                            itemFlash.position.set(flashSpawn.x * WALL_SIZE, 0.2, flashSpawn.z * WALL_SIZE);
-                            itemFlash.onBeforeRender = function() { this.rotation.y += 0.02; };
+                            itemFlash.position.set(flashSpawn.x * WALL_SIZE, 0.065, flashSpawn.z * WALL_SIZE);
+                            itemFlash.rotation.y = Math.random() * Math.PI * 2;
                             itemFlash.userData = { type: 'item_flashlight', netId: 'flash_' + level + '_' + fl };
                             scene.add(itemFlash); objects.push(itemFlash);
                         }
