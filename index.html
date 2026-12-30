@@ -767,30 +767,78 @@
             }
         }
 
+        function buildAAASurvivorMesh(suitHex, visorHex) {
+            const grp = new THREE.Group();
+            const matSuit = new THREE.MeshStandardMaterial({ color: suitHex, roughness: 0.65, metalness: 0.15 });
+            const matArmor = new THREE.MeshStandardMaterial({ color: 0x1b1f26, roughness: 0.5, metalness: 0.55 });
+            const matBoots = new THREE.MeshStandardMaterial({ color: 0x121214, roughness: 0.85, metalness: 0.2 });
+            const matHelmet = new THREE.MeshStandardMaterial({ color: 0x232830, roughness: 0.4, metalness: 0.6 });
+            const matVisor = new THREE.MeshStandardMaterial({ color: visorHex, emissive: visorHex, emissiveIntensity: 0.65, roughness: 0.1, metalness: 0.9 });
+
+            // Piernas y botas tácticas
+            for (const side of [-1, 1]) {
+                const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.08, 0.72, 10), matSuit);
+                leg.position.set(side * 0.14, 0.44, 0);
+                const kneePad = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, 0.14), matArmor);
+                kneePad.position.set(side * 0.14, 0.45, -0.05);
+                const boot = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.14, 0.28), matBoots);
+                boot.position.set(side * 0.14, 0.07, -0.04);
+                grp.add(leg, kneePad, boot);
+            }
+
+            // Torso con chaleco táctico, hombreras y mochila de radio
+            const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.21, 0.68, 12), matSuit);
+            torso.scale.set(1.15, 1, 0.78);
+            torso.position.y = 1.08;
+            const vest = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.48, 0.34), matArmor);
+            vest.position.y = 1.12;
+            const pack = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.44, 0.20), matArmor);
+            pack.position.set(0, 1.14, 0.24);
+            const antenna = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.012, 0.45, 6), matBoots);
+            antenna.position.set(0.12, 1.52, 0.28);
+            grp.add(torso, vest, pack, antenna);
+
+            // Hombreras y brazos
+            for (const side of [-1, 1]) {
+                const pauldron = new THREE.Mesh(new THREE.SphereGeometry(0.13, 10, 8), matArmor);
+                pauldron.position.set(side * 0.32, 1.32, 0);
+                const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.065, 0.58, 8), matSuit);
+                arm.position.set(side * 0.33, 1.02, -0.04);
+                arm.rotation.x = 0.15;
+                const glove = new THREE.Mesh(new THREE.SphereGeometry(0.07, 8, 8), matBoots);
+                glove.position.set(side * 0.33, 0.72, -0.1);
+                grp.add(pauldron, arm, glove);
+            }
+
+            // Casco táctico redondeado + visor reflectante
+            const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.11, 0.14, 10), matBoots);
+            neck.position.y = 1.44;
+            const helmet = new THREE.Mesh(new THREE.SphereGeometry(0.22, 14, 12), matHelmet);
+            helmet.scale.set(1, 1.05, 1.08);
+            helmet.position.y = 1.62;
+            const visor = new THREE.Mesh(new THREE.BoxGeometry(0.30, 0.11, 0.12), matVisor);
+            visor.position.set(0, 1.62, -0.18);
+            const rim = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.04, 0.16), matArmor);
+            rim.position.set(0, 1.71, -0.16);
+            grp.add(neck, helmet, visor, rim);
+
+            grp.traverse(c => { if (c.isMesh) { c.castShadow = true; c.receiveShadow = true; } });
+            return grp;
+        }
+
         function createRemotePlayerAvatar(peerId) {
             if (remotePlayers[peerId]) return remotePlayers[peerId];
-            const grp = new THREE.Group();
-            const matSuit = new THREE.MeshStandardMaterial({ color: 0x0b3a4a, roughness: 0.6 });
-            const matSkin = new THREE.MeshStandardMaterial({ color: 0x664433, roughness: 0.8 });
-            const matGlow = new THREE.MeshBasicMaterial({ color: 0x00e5ff });
-
-            const body = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.85, 0.32), matSuit);
-            body.position.y = 0.9;
-            const head = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.48, 0.4), matSkin);
-            head.position.y = 1.58;
-            const visor = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.08, 0.06), matGlow);
-            visor.position.set(0, 1.62, -0.21);
+            const grp = buildAAASurvivorMesh(0x13384a, 0x00e5ff);
 
             const flashGrp = new THREE.Group();
             flashGrp.position.set(0.35, 1.15, -0.35);
-            const fBody = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.25, 8), new THREE.MeshStandardMaterial({ color: 0x222222 }));
+            const fBody = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.25, 8), new THREE.MeshStandardMaterial({ color: 0x222222, metalness: 0.7 }));
             fBody.rotation.x = Math.PI / 2;
-            const spot = new THREE.SpotLight(0xfff4dd, 0, 18, Math.PI / 5, 0.4, 1);
+            const spot = new THREE.SpotLight(0xfff4dd, 0, 18, Math.PI / 5, 0.55, 1.2);
             spot.position.set(0, 0, -0.1);
             spot.target.position.set(0, 0, -5);
             flashGrp.add(fBody, spot, spot.target);
-
-            grp.add(body, head, visor, flashGrp);
+            grp.add(flashGrp);
             grp.position.set(WALL_SIZE, 0, WALL_SIZE);
             if (scene) scene.add(grp);
 
@@ -1361,21 +1409,22 @@
                 ctxB.beginPath(); ctxB.moveTo(g, 0); ctxB.lineTo(g, S); ctxB.stroke();
             }
 
-            // Charcos húmedos reflectantes (roughness muy bajo -> reflejos especulares tipo Resident Evil)
-            for (let p = 0; p < 5; p++) {
-                const px = 60 + Math.random() * (S - 120);
-                const py = 60 + Math.random() * (S - 120);
-                const pr = 40 + Math.random() * 75;
-                const pGradA = ctxA.createRadialGradient(px, py, 5, px, py, pr);
-                pGradA.addColorStop(0, 'rgba(10, 14, 18, 0.55)');
-                pGradA.addColorStop(1, 'rgba(10, 14, 18, 0)');
+            // Charcos húmedos reflectantes espejo (roughness 0.015 en el centro -> reflejan linterna y luces)
+            for (let p = 0; p < 7; p++) {
+                const px = 55 + Math.random() * (S - 110);
+                const py = 55 + Math.random() * (S - 110);
+                const pr = 52 + Math.random() * 88;
+                const pGradA = ctxA.createRadialGradient(px, py, 8, px, py, pr);
+                pGradA.addColorStop(0, 'rgba(12, 18, 24, 0.72)');
+                pGradA.addColorStop(0.75, 'rgba(16, 22, 28, 0.45)');
+                pGradA.addColorStop(1, 'rgba(16, 22, 28, 0)');
                 ctxA.fillStyle = pGradA;
                 ctxA.beginPath(); ctxA.arc(px, py, pr, 0, Math.PI * 2); ctxA.fill();
 
-                const pGradR = ctxR.createRadialGradient(px, py, 5, px, py, pr);
-                pGradR.addColorStop(0, 'rgba(18, 18, 18, 0.98)');
-                pGradR.addColorStop(0.7, 'rgba(35, 35, 35, 0.7)');
-                pGradR.addColorStop(1, 'rgba(220, 220, 220, 0)');
+                const pGradR = ctxR.createRadialGradient(px, py, 8, px, py, pr);
+                pGradR.addColorStop(0, 'rgba(4, 4, 4, 1.0)');
+                pGradR.addColorStop(0.65, 'rgba(14, 14, 14, 0.95)');
+                pGradR.addColorStop(1, 'rgba(235, 235, 235, 0)');
                 ctxR.fillStyle = pGradR;
                 ctxR.beginPath(); ctxR.arc(px, py, pr, 0, Math.PI * 2); ctxR.fill();
             }
@@ -1409,10 +1458,11 @@
             matFloor = new THREE.MeshStandardMaterial({
                 map: floorPBR.map,
                 bumpMap: floorPBR.bumpMap,
-                bumpScale: 0.06,
+                bumpScale: 0.09,
                 roughnessMap: floorPBR.roughnessMap,
-                roughness: 0.85,
-                metalness: 0.18
+                roughness: 1.0,
+                metalness: 0.32,
+                envMapIntensity: 2.5
             });
             matCeiling = new THREE.MeshStandardMaterial({
                 map: texCeiling,
@@ -1751,8 +1801,23 @@
                 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
                 document.body.appendChild(renderer.domElement);
 
-                scene.add(new THREE.HemisphereLight(0x3a4d66, 0x161210, 0.55));
-                scene.add(new THREE.AmbientLight(0x2e3038)); 
+                // Mapa de entorno PMREM procedural (reflejos reales en charcos y metales -> 0ms por frame)
+                try {
+                    const pmrem = new THREE.PMREMGenerator(renderer);
+                    const envScene = new THREE.Scene();
+                    envScene.background = new THREE.Color(0x090c12);
+                    const stripMatWarm = new THREE.MeshBasicMaterial({ color: 0xffb866 });
+                    const stripMatCool = new THREE.MeshBasicMaterial({ color: 0x6688aa });
+                    const s1 = new THREE.Mesh(new THREE.BoxGeometry(6, 0.3, 1.2), stripMatWarm); s1.position.set(0, 4, -5); envScene.add(s1);
+                    const s2 = new THREE.Mesh(new THREE.BoxGeometry(6, 0.3, 1.2), stripMatCool); s2.position.set(0, 4, 5); envScene.add(s2);
+                    const s3 = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.3, 6), stripMatCool); s3.position.set(5, 3.5, 0); envScene.add(s3);
+                    const s4 = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.3, 6), stripMatWarm); s4.position.set(-5, 3.5, 0); envScene.add(s4);
+                    scene.environment = pmrem.fromScene(envScene, 0.04).texture;
+                    pmrem.dispose();
+                } catch(e) {}
+
+                scene.add(new THREE.HemisphereLight(0x6e88ad, 0x2a2420, 0.95));
+                scene.add(new THREE.AmbientLight(0x4c5060)); 
 
                 loadLevel();
 
@@ -2226,14 +2291,42 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
         createCrate.geometry = null; 
 
         function createCrate(x, z, floorIdx = 0) {
-            if (!createCrate.geometry) {
-                createCrate.geometry = new THREE.BoxGeometry(1.3, 1.3, 1.3);
+            const crate = new THREE.Group();
+            const matSteel = new THREE.MeshStandardMaterial({ color: 0x25282d, roughness: 0.45, metalness: 0.78 });
+            const core = new THREE.Mesh(new THREE.BoxGeometry(1.22, 1.22, 1.22), matWoodPanel);
+            core.castShadow = true; core.receiveShadow = true;
+            crate.add(core);
+
+            // Marco metálico reforzado en las 12 aristas
+            const barGeoY = new THREE.BoxGeometry(0.11, 1.32, 0.11);
+            const barGeoX = new THREE.BoxGeometry(1.32, 0.11, 0.11);
+            const barGeoZ = new THREE.BoxGeometry(0.11, 0.11, 1.32);
+            for (const sx of [-0.61, 0.61]) {
+                for (const sz of [-0.61, 0.61]) {
+                    const post = new THREE.Mesh(barGeoY, matSteel);
+                    post.position.set(sx, 0, sz); post.castShadow = true;
+                    crate.add(post);
+                }
             }
-            const crate = new THREE.Mesh(createCrate.geometry, matWoodPanel);
+            for (const sy of [-0.61, 0.61]) {
+                for (const sz of [-0.61, 0.61]) {
+                    const bx = new THREE.Mesh(barGeoX, matSteel);
+                    bx.position.set(0, sy, sz); crate.add(bx);
+                }
+                for (const sx of [-0.61, 0.61]) {
+                    const bz = new THREE.Mesh(barGeoZ, matSteel);
+                    bz.position.set(sx, sy, 0); crate.add(bz);
+                }
+            }
+            // Travesaño diagonal de refuerzo
+            const diag = new THREE.Mesh(new THREE.BoxGeometry(1.45, 0.09, 0.04), matSteel);
+            diag.position.set(0, 0, 0.62); diag.rotation.z = Math.PI / 4;
+            crate.add(diag);
+
             const offX = (Math.random() - 0.5) * 0.5; 
             const offZ = (Math.random() - 0.5) * 0.5;
-            crate.position.set(x*WALL_SIZE + offX, (1.3/2) + floorIdx * FLOOR_HEIGHT, z*WALL_SIZE + offZ);
-            crate.rotation.y = Math.random();
+            crate.position.set(x*WALL_SIZE + offX, 0.66 + floorIdx * FLOOR_HEIGHT, z*WALL_SIZE + offZ);
+            crate.rotation.y = Math.random() * Math.PI;
             scene.add(crate);
             collidables.push(crate);
         }
@@ -2265,12 +2358,41 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
             mesh.position.x = x*WALL_SIZE + ox; mesh.position.y += floorIdx * FLOOR_HEIGHT; mesh.position.z = z*WALL_SIZE + oz; scene.add(mesh);
         }
 
-        function createBattery(x, z, floorIdx = 0) {
+        function buildAAABatteryMesh(withLight = true) {
             const grp = new THREE.Group();
-            const mat = new THREE.MeshStandardMaterial({color: 0x00ff00, metalness: 0.8, roughness: 0.2});
-            const cyl = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.4, 12), mat); cyl.position.y = 0.2;
-            grp.add(cyl); grp.add(new THREE.PointLight(0x00ff00, 1, 3));
-            grp.position.set(x*WALL_SIZE, 0.5 + floorIdx * FLOOR_HEIGHT, z*WALL_SIZE); grp.userData = { type: 'battery' };
+            const matCasing = new THREE.MeshStandardMaterial({ color: 0x1a1e24, roughness: 0.4, metalness: 0.75 });
+            const matCopper = new THREE.MeshStandardMaterial({ color: 0xb87333, roughness: 0.25, metalness: 0.9 });
+            const matEnergy = new THREE.MeshBasicMaterial({ color: 0x00ff66 });
+
+            const body = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.095, 0.34, 14), matCasing);
+            const capTop = new THREE.Mesh(new THREE.CylinderGeometry(0.098, 0.098, 0.04, 14), matCopper);
+            capTop.position.y = 0.18;
+            const nub = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.04, 10), matCopper);
+            nub.position.y = 0.21;
+            const capBot = new THREE.Mesh(new THREE.CylinderGeometry(0.098, 0.098, 0.04, 14), matCopper);
+            capBot.position.y = -0.18;
+
+            // Bandas luminosas de carga energética
+            const ring1 = new THREE.Mesh(new THREE.CylinderGeometry(0.101, 0.101, 0.045, 14), matEnergy);
+            ring1.position.y = 0.06;
+            const ring2 = new THREE.Mesh(new THREE.CylinderGeometry(0.101, 0.101, 0.045, 14), matEnergy);
+            ring2.position.y = -0.04;
+            grp.add(body, capTop, nub, capBot, ring1, ring2);
+
+            if (withLight) {
+                grp.add(new THREE.PointLight(0x00ff66, 1.0, 3.5));
+            } else {
+                const halo = new THREE.Mesh(new THREE.SphereGeometry(0.22, 8, 8), new THREE.MeshBasicMaterial({ color: 0x00ff66, transparent: true, opacity: 0.26 }));
+                grp.add(halo);
+            }
+            return grp;
+        }
+
+        function createBattery(x, z, floorIdx = 0) {
+            const grp = buildAAABatteryMesh(true);
+            grp.position.set(x*WALL_SIZE, 0.45 + floorIdx * FLOOR_HEIGHT, z*WALL_SIZE);
+            grp.onBeforeRender = function() { this.rotation.y += 0.02; };
+            grp.userData = { type: 'battery' };
             scene.add(grp); objects.push(grp);
         }
 
@@ -2292,13 +2414,8 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
                     pickupUnlockTime: unlockTime
                 };
             } else if (kind === 'battery') {
-                // Batería auto-iluminada sin PointLight -> 0ms lag
-                obj = new THREE.Group();
-                const matCore = new THREE.MeshBasicMaterial({ color: 0x00ff44 });
-                const matHalo = new THREE.MeshBasicMaterial({ color: 0x00ff66, transparent: true, opacity: 0.35 });
-                const cyl = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.38, 10), matCore);
-                const halo = new THREE.Mesh(new THREE.SphereGeometry(0.24, 8, 8), matHalo);
-                obj.add(cyl, halo);
+                // Celda industrial AAA sin PointLight -> 0ms lag
+                obj = buildAAABatteryMesh(false);
                 obj.position.set(wx, wy, wz);
                 obj.userData = {
                     type: 'battery',
@@ -2446,35 +2563,52 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
         function createDoor(x, z, color, isExit, floorIdx = 0) {
             const grp = new THREE.Group();
             const horrorColor = getHorrorColor(color);
-            
-            const fr = new THREE.Mesh(new THREE.BoxGeometry(1.2, 2.3, 0.3), matWoodFrame); 
-            fr.position.y = 1.15;
+            const matSteelFrame = new THREE.MeshStandardMaterial({ color: 0x1a1d22, roughness: 0.45, metalness: 0.82 });
+            const matBlastDoor = new THREE.MeshStandardMaterial({ color: 0x2a2d32, roughness: 0.5, metalness: 0.72 });
+            const matAccent = new THREE.MeshStandardMaterial({
+                color: horrorColor, roughness: 0.25, metalness: 0.7,
+                emissive: horrorColor, emissiveIntensity: 0.55
+            });
 
-            const pn = new THREE.Mesh(new THREE.BoxGeometry(1.0, 2.2, 0.1), matWoodPanel); 
-            pn.position.set(0, 1.15, -0.05);
-            
-            const kb = new THREE.Mesh(
-                new THREE.SphereGeometry(0.1, 8, 8), 
-                new THREE.MeshStandardMaterial({
-                    color: horrorColor,
-                    roughness: 0.2, 
-                    metalness: 0.8,
-                    emissive: horrorColor,
-                    emissiveIntensity: 0.2
-                })
-            ); 
-            kb.position.set(0.4, 1.1, 0.15);
+            // Marco pesado blindado de acero (izquierda, derecha, dintel superior)
+            const jambL = new THREE.Mesh(new THREE.BoxGeometry(0.18, 2.5, 0.36), matSteelFrame); jambL.position.set(-0.68, 1.25, 0);
+            const jambR = new THREE.Mesh(new THREE.BoxGeometry(0.18, 2.5, 0.36), matSteelFrame); jambR.position.set(0.68, 1.25, 0);
+            const header = new THREE.Mesh(new THREE.BoxGeometry(1.54, 0.22, 0.38), matSteelFrame); header.position.set(0, 2.45, 0);
+            grp.add(jambL, jambR, header);
 
-            const xGroup = new THREE.Group();
-            const xMat = new THREE.MeshBasicMaterial({ color: horrorColor });
-            const bar1 = new THREE.Mesh(new THREE.PlaneGeometry(0.8, 0.15), xMat);
-            bar1.rotation.z = Math.PI / 4;
-            const bar2 = new THREE.Mesh(new THREE.PlaneGeometry(0.8, 0.15), xMat);
-            bar2.rotation.z = -Math.PI / 4;
-            xGroup.add(bar1, bar2);
-            xGroup.position.set(0, 1.3, 0.16); 
+            // Hoja blindada de búnker con 3 barras de refuerzo horizontales
+            const panel = new THREE.Mesh(new THREE.BoxGeometry(1.18, 2.34, 0.14), matBlastDoor);
+            panel.position.set(0, 1.18, -0.02);
+            panel.castShadow = true; panel.receiveShadow = true;
+            grp.add(panel);
 
-            grp.add(fr, pn, kb, xGroup);
+            for (const ry of [0.35, 1.18, 2.02]) {
+                const rib = new THREE.Mesh(new THREE.BoxGeometry(1.16, 0.12, 0.20), matSteelFrame);
+                rib.position.set(0, ry, 0.02);
+                grp.add(rib);
+            }
+
+            // Mirilla con barrotes metálicos
+            const windowBack = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.32, 0.06), new THREE.MeshBasicMaterial({ color: 0x050507 }));
+            windowBack.position.set(0, 1.65, 0.06);
+            grp.add(windowBack);
+            for (const bx of [-0.14, 0, 0.14]) {
+                const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.32, 6), matSteelFrame);
+                bar.position.set(bx, 1.65, 0.09);
+                grp.add(bar);
+            }
+
+            // Palanca industrial + cerradura electrónica con LED del color de la llave
+            const handleBase = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.26, 0.08), matSteelFrame);
+            handleBase.position.set(0.44, 1.05, 0.08);
+            const lever = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.22, 8), matSteelFrame);
+            lever.rotation.z = Math.PI / 2;
+            lever.position.set(0.36, 1.05, 0.15);
+            const lockLed = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.10, 0.08), matAccent);
+            lockLed.position.set(0, 2.45, 0.20);
+            const lockBadge = new THREE.Mesh(new THREE.SphereGeometry(0.055, 10, 10), matAccent);
+            lockBadge.position.set(0.44, 1.13, 0.13);
+            grp.add(handleBase, lever, lockLed, lockBadge);
             
             const light = new THREE.PointLight(horrorColor, 0.8, 3);
             light.position.set(0, 1.5, 0.5);
@@ -2497,17 +2631,30 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
         function createKey(x, z, color, floorIdx = 0) {
             const grp = new THREE.Group();
             const horrorColor = getHorrorColor(color);
-            
-            const mat = new THREE.MeshStandardMaterial({color: horrorColor, roughness: 0.4, metalness: 0.6});
-            
-            const r = new THREE.Mesh(new THREE.TorusGeometry(0.2, 0.05, 8, 16), mat); r.position.y = 0.5;
-            const s = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.8), mat); s.rotation.x = Math.PI/2; s.position.set(0, 0.5, 0.4);
-            const t = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.2, 0.05), mat); t.position.set(0, 0.5, 0.55);
-            
-            grp.add(r, s, t); 
-            grp.position.set(x*WALL_SIZE, 1 + floorIdx * FLOOR_HEIGHT, z*WALL_SIZE); 
-            grp.add(new THREE.PointLight(horrorColor, 0.6, 3));
-            
+            const matMetal = new THREE.MeshStandardMaterial({
+                color: horrorColor, roughness: 0.22, metalness: 0.92,
+                emissive: horrorColor, emissiveIntensity: 0.35
+            });
+
+            // Llave maestra antigua esculpida (aro ornamentado + collarines + vástago + dientes dobles)
+            const bow = new THREE.Mesh(new THREE.TorusGeometry(0.17, 0.036, 10, 20), matMetal);
+            bow.position.set(0, 0.45, -0.22);
+            const innerBow = new THREE.Mesh(new THREE.TorusGeometry(0.075, 0.02, 8, 14), matMetal);
+            innerBow.position.set(0, 0.45, -0.22);
+            const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.06, 10), matMetal);
+            collar.rotation.x = Math.PI / 2; collar.position.set(0, 0.45, -0.02);
+            const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.026, 0.56, 10), matMetal);
+            shaft.rotation.x = Math.PI / 2; shaft.position.set(0, 0.45, 0.26);
+            const tooth1 = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.14, 0.05), matMetal);
+            tooth1.position.set(0, 0.37, 0.46);
+            const tooth2 = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.10, 0.04), matMetal);
+            tooth2.position.set(0, 0.39, 0.37);
+
+            grp.add(bow, innerBow, collar, shaft, tooth1, tooth2);
+            grp.position.set(x*WALL_SIZE, 0.75 + floorIdx * FLOOR_HEIGHT, z*WALL_SIZE);
+            grp.onBeforeRender = function() { this.rotation.y += 0.025; };
+            grp.add(new THREE.PointLight(horrorColor, 0.9, 4));
+
             grp.userData = { type: 'key', color: color };
             scene.add(grp); objects.push(grp);
         }
@@ -2782,7 +2929,7 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
 
             // Suelo del piso
             if (floorIdx === 0) {
-                const floorGeo = new THREE.PlaneGeometry(mazeSize*WALL_SIZE, mazeSize*WALL_SIZE);
+                const floorGeo = new THREE.PlaneGeometry(mazeSize*WALL_SIZE, mazeSize*WALL_SIZE, mazeSize*2, mazeSize*2);
                 if(matFloor.map) matFloor.map.repeat.set(mazeSize/2, mazeSize/2);
                 if(matFloor.bumpMap) matFloor.bumpMap.repeat.set(mazeSize/2, mazeSize/2);
                 if(matFloor.roughnessMap) matFloor.roughnessMap.repeat.set(mazeSize/2, mazeSize/2);
@@ -2897,9 +3044,9 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
                     }
                 }
 
-                // Iluminación atmosférica AAA (rebote azulado frío del techo + suelo oscuro cálido)
-                scene.add(new THREE.HemisphereLight(0x3e526d, 0x181310, 0.62));
-                scene.add(new THREE.AmbientLight(0x32343d));
+                // Iluminación atmosférica AAA (jugable a oscuras sin linterna, pero tenso y opresivo)
+                scene.add(new THREE.HemisphereLight(0x708bb0, 0x2c2622, 0.95));
+                scene.add(new THREE.AmbientLight(0x4e5262));
 
                 monsters = []; objects = []; collidables = []; walls = [];
                 wallLights = [];
@@ -3327,13 +3474,25 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
             const headGroup = new THREE.Group();
             headGroup.position.set(0, 1.0, 0.2);
 
-            const skull = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.4, 0.38), matDarkSkin);
-            headGroup.add(skull);
+            // Cráneo orgánico demacrado con arco superciliar y pómulos hundidos
+            const skull = new THREE.Mesh(new THREE.SphereGeometry(0.22, 12, 10), matDarkSkin);
+            skull.scale.set(0.88, 1.15, 1.05);
+            const brow = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.07, 0.14), matDarkSkin);
+            brow.position.set(0, 0.09, 0.16);
+            headGroup.add(skull, brow);
 
-            // Mandíbula desencajada hacia abajo
-            const jaw = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.14, 0.32), matBone);
-            jaw.position.set(0, -0.22, 0.1);
-            jaw.rotation.x = 0.3;
+            // Mandíbula desencajada con colmillos afilados
+            const jaw = new THREE.Group();
+            jaw.position.set(0, -0.20, 0.10);
+            jaw.rotation.x = 0.32;
+            const jawBone = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.11, 0.28), matBone);
+            jaw.add(jawBone);
+            const matTeeth = new THREE.MeshStandardMaterial({ color: 0xbcb29d, roughness: 0.4 });
+            for (let ti = -2; ti <= 2; ti++) {
+                const tooth = new THREE.Mesh(new THREE.ConeGeometry(0.016, 0.075, 4), matTeeth);
+                tooth.position.set(ti * 0.042, 0.07, 0.12);
+                jaw.add(tooth);
+            }
             headGroup.add(jaw);
 
             // Ojos rojos brillantes
@@ -3453,17 +3612,14 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
         function createPlayer() {
             player = new THREE.Group();
             
-            // CAMBIO 1: Colores mucho más oscuros para compensar la luz ambiental fuerte
-            // Traje: De 0x1a2b50 a 0x050810 (Azul casi negro)
-            const matSuit = new THREE.MeshStandardMaterial({color: 0x050810, roughness: 0.7}); 
-            // Piel: De 0xffccaa a 0x553322 (Parece marrón, pero con la luz se verá piel normal)
-            const matSkin = new THREE.MeshStandardMaterial({color: 0x553322, roughness: 0.8});
-            
-            playerBodyGroup = new THREE.Group();
-            const b = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.8, 0.3), matSuit); b.position.y = 0.9;
-            const h = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.5, 0.4), matSkin); h.position.y = 1.55;
-            playerBodyGroup.add(b, h);
+            // Modelo AAA de Sobreviviente Táctico (Casco, visor, chaleco, mochila y botas)
+            playerBodyGroup = buildAAASurvivorMesh(0x182230, 0x44aaff);
             player.add(playerBodyGroup);
+
+            // Luz sutil de adaptación visual (permite orientarse a oscuras sin linterna sin romper el terror)
+            const eyeAdaptLight = new THREE.PointLight(0x7084a6, 0.65, 7.5);
+            eyeAdaptLight.position.set(0, 1.5, 0);
+            player.add(eyeAdaptLight);
             
             playerPivot = new THREE.Group(); playerPivot.position.y = 1.6; player.add(playerPivot);
             
