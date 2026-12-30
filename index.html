@@ -633,6 +633,10 @@
         let keysHeld = { red: false, blue: false, green: false };
         let isMouseDown = false;
         let mousePitch = 0;
+        let camMouseVel = 0;
+        let currentMotionBlur = 0;
+        let fpBobPhase = 0;
+        let lastBlurFilterStr = '';
         let audioCtx; let lastStepTime = 0;
         let masterFilter;   // Filtro para el mundo (Pasos, items, etc.)
         let masterGainNode; // Volumen mundo
@@ -2008,6 +2012,9 @@
                         
                         // 1. Rotación Horizontal (Cuerpo del jugador)
                         player.rotation.y -= e.movementX * MOUSE_SENSITIVITY;
+
+                        // Acumular velocidad angular para Motion Blur dinámico
+                        camMouseVel = Math.min(90, camMouseVel + Math.hypot(e.movementX, e.movementY) * 0.45);
 
                         // 2. Rotación Vertical (Cabeza/Pivote)
                         mousePitch -= e.movementY * MOUSE_SENSITIVITY;
@@ -4308,41 +4315,49 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
             updateCameraCollision(); // NEW: Call camera collision every frame
             updateCeilingBulbs(time * 0.001);
             
-            // --- NUEVO: Head Bobbing SUAVE + SONIDO DE PASOS ---
-            const isMoving = (keys.w || keys.a || keys.s || keys.d);
-    
+            // --- Head Wobble Real (1ª y 3ª Persona) + SONIDO DE PASOS ---
+            const isMoving = (keys.w || keys.a || keys.s || keys.d) && localCanControl;
+            let fpWobbleRoll = 0;
+
             if(isMoving) {
-                // Si corre (Shift), el ciclo es más rápido
-                const bobSpeed = isRunningState ? 0.02 : 0.015;
-                const bobAmt = isFirstPerson ? 0.02 : 0.05; 
-                
-                // Calculamos la posición de la onda senoidal (sube y baja)
-                const bobCycle = Math.sin(time * bobSpeed);
-                
-                // Aplicamos el movimiento a la cámara
-                playerPivot.position.y = 1.6 + bobCycle * bobAmt;
-                
-                // --- LOGICA DE SONIDO DE PASOS ---
-                // Si la cámara está en la parte más baja del ciclo (< -0.9) Y ha pasado tiempo suficiente
-                // (Usamos 350ms para caminar y 250ms para correr aprox para que no suene como ametralladora)
+                const stepFreq = isRunningState ? 13.5 : 8.8;
+                fpBobPhase += delta * stepFreq;
+                const bobCycle = Math.sin(fpBobPhase);
+                const swayCycle = Math.cos(fpBobPhase * 0.5);
+
+                if (isFirstPerson) {
+                    const bobAmtY = isRunningState ? 0.068 : 0.042;
+                    const bobAmtX = isRunningState ? 0.048 : 0.026;
+                    playerPivot.position.y = 1.6 + bobCycle * bobAmtY;
+                    camera.position.x = swayCycle * bobAmtX;
+                    fpWobbleRoll = swayCycle * (isRunningState ? 0.026 : 0.013);
+                } else {
+                    const bobAmt = isRunningState ? 0.06 : 0.04;
+                    playerPivot.position.y = 1.6 + bobCycle * bobAmt;
+                }
+
                 const stepCooldown = isRunningState ? 250 : 350;
-                
                 if (bobCycle < -0.9 && (time - lastStepTime > stepCooldown)) {
                     playSound('step');
                     lastStepTime = time;
                 }
 
-                // Movimiento de la linterna solo en 1ª persona (en 3ª persona sigue la mano del personaje)
+                // Movimiento natural de la linterna en 1ª persona sincronizado con el head wobble
                 if(flashModel && isFirstPerson) {
-                    const weaponBobX = Math.cos(time * 0.008) * 0.01;
-                    const weaponBobY = Math.sin(time * bobSpeed + 0.5) * 0.02;
+                    const weaponBobX = swayCycle * (isRunningState ? 0.022 : 0.012);
+                    const weaponBobY = Math.sin(fpBobPhase + 0.5) * (isRunningState ? 0.028 : 0.016);
                     flashModel.position.set(0.20 + weaponBobX, -0.24 + weaponBobY, -0.45);
-                    flashModel.rotation.set(weaponBobY, 0, 0);
+                    flashModel.rotation.set(weaponBobY * 1.4, -weaponBobX * 1.2, fpWobbleRoll * 0.8);
                 }
             } else {
-                playerPivot.position.y = 1.6 + Math.sin(time * 0.003) * 0.01;
+                const idleBreath = Math.sin(time * 0.0028);
+                playerPivot.position.y = THREE.MathUtils.lerp(playerPivot.position.y, 1.6 + idleBreath * 0.014, 0.12);
+                if (isFirstPerson) {
+                    camera.position.x *= 0.85;
+                    fpWobbleRoll = Math.cos(time * 0.0016) * 0.003;
+                }
                 if(flashModel && isFirstPerson) {
-                    flashModel.position.set(0.20, -0.24 + Math.sin(time * 0.003) * 0.005, -0.45);
+                    flashModel.position.set(0.20, -0.24 + idleBreath * 0.006, -0.45);
                     flashModel.rotation.set(0, 0, 0);
                 }
             }
@@ -4394,16 +4409,29 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
             // - Si el monstruo está LEJOS, esto será 'false' y no habrá temblor.
             const isPanicRun = isRunningState && (distToMonster < 8.0);
 
+            let targetRollZ = isFirstPerson ? fpWobbleRoll : 0;
             if (isPanicRun) {
-                // Intensidad SUAVE (Reducida para no marear)
-                // tilt 0.02 (antes era 0.04)
-                const tilt = Math.sin(time * 0.02) * 0.02; 
-                const shake = (Math.random() - 0.5) * 0.005;
+                const tilt = Math.sin(time * 0.02) * 0.022;
+                const shake = (Math.random() - 0.5) * 0.006;
+                targetRollZ += tilt + shake;
+            }
+            camera.rotation.z = THREE.MathUtils.lerp(camera.rotation.z, targetRollZ, 0.22);
 
-                camera.rotation.z = tilt + shake;
-            } else {
-                // Si el monstruo se aleja o dejas de correr, la cámara se endereza suavemente
-                camera.rotation.z = camera.rotation.z * 0.9;
+            // --- MOTION BLUR DINÁMICO POR VELOCIDAD DE CÁMARA (Fuerte en PP, sutil en TP, 0ms CPU) ---
+            camMouseVel *= Math.pow(0.0008, Math.min(delta, 0.05));
+            const modeScale = isFirstPerson ? 1.0 : 0.42;
+            const sprintBonus = (isFirstPerson && isRunningState) ? 0.35 : 0;
+            const targetBlur = Math.min(3.2, (camMouseVel * 0.055 * modeScale) + sprintBonus);
+            currentMotionBlur += (targetBlur - currentMotionBlur) * 0.32;
+            if (renderer && renderer.domElement) {
+                const blurPx = (currentMotionBlur > 0.12) ? currentMotionBlur.toFixed(2) : '0';
+                const filterStr = (blurPx !== '0')
+                    ? `contrast(1.08) brightness(1.06) saturate(0.92) blur(${blurPx}px)`
+                    : 'contrast(1.08) brightness(1.06) saturate(0.92)';
+                if (filterStr !== lastBlurFilterStr) {
+                    renderer.domElement.style.filter = filterStr;
+                    lastBlurFilterStr = filterStr;
+                }
             }
             // ------------------------------------------
 
