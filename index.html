@@ -873,66 +873,134 @@
         function buildAAASurvivorMesh(suitHex, visorHex) {
             const grp = new THREE.Group();
             const isCoop = (suitHex === 0x13384a);
-            const jacketTex = createFabricTexture(isCoop ? '#1c3a42' : '#2f3528', '#151814', true);
-            const pantsTex = createFabricTexture('#1e2430', '#12151c', false);
-            const packTex = createFabricTexture('#3a2e20', '#1e160d', false);
+            // Colores oscuros y desgastados para fundirse naturalmente con la iluminación del búnker
+            const jacketTex = createFabricTexture(isCoop ? '#0e1e24' : '#161a14', '#090b08', true);
+            const pantsTex = createFabricTexture('#0e1118', '#07090d', false);
+            const packTex = createFabricTexture('#1c1610', '#0d0a07', false);
 
-            const matJacket = new THREE.MeshStandardMaterial({ map: jacketTex, bumpMap: jacketTex, bumpScale: 0.03, roughness: 0.88 });
-            const matPants = new THREE.MeshStandardMaterial({ map: pantsTex, bumpMap: pantsTex, bumpScale: 0.03, roughness: 0.92 });
-            const matSkin = new THREE.MeshStandardMaterial({ color: 0x8d6752, roughness: 0.78 });
-            const matLeather = new THREE.MeshStandardMaterial({ color: 0x1c1510, roughness: 0.72, metalness: 0.12 });
-            const matPack = new THREE.MeshStandardMaterial({ map: packTex, roughness: 0.9 });
-            const matHood = new THREE.MeshStandardMaterial({ map: jacketTex, roughness: 0.92, side: THREE.DoubleSide });
+            const matJacket = new THREE.MeshStandardMaterial({ map: jacketTex, bumpMap: jacketTex, bumpScale: 0.04, roughness: 0.96, metalness: 0.02 });
+            const matPants = new THREE.MeshStandardMaterial({ map: pantsTex, bumpMap: pantsTex, bumpScale: 0.04, roughness: 0.97, metalness: 0.02 });
+            const matSkin = new THREE.MeshStandardMaterial({ color: 0x4b352a, roughness: 0.92, metalness: 0.0 });
+            const matLeather = new THREE.MeshStandardMaterial({ color: 0x100c09, roughness: 0.88, metalness: 0.08 });
+            const matPack = new THREE.MeshStandardMaterial({ map: packTex, roughness: 0.95, metalness: 0.02 });
+            const matHood = new THREE.MeshStandardMaterial({ map: jacketTex, roughness: 0.96, side: THREE.DoubleSide });
 
-            // Piernas orgánicas con jeans desgastados y botas de cuero
-            for (const side of [-1, 1]) {
-                const thigh = new THREE.Mesh(sculptOrganic(new THREE.CylinderGeometry(0.105, 0.088, 0.44, 12, 6), 0.012, 8, side * 2), matPants);
-                thigh.position.set(side * 0.13, 0.64, 0);
-                const calf = new THREE.Mesh(sculptOrganic(new THREE.CylinderGeometry(0.085, 0.072, 0.40, 12, 6), 0.01, 8, side * 3), matPants);
-                calf.position.set(side * 0.13, 0.28, 0.02);
-                const boot = new THREE.Mesh(sculptOrganic(new THREE.SphereGeometry(0.11, 12, 8), 0.012, 7, side), matLeather);
-                boot.scale.set(0.85, 0.65, 1.45);
-                boot.position.set(side * 0.13, 0.07, -0.04);
-                grp.add(thigh, calf, boot);
-            }
+            // Pivotes articulados de piernas (cadera en y = 0.82)
+            const makeLeg = (side) => {
+                const hip = new THREE.Group();
+                hip.position.set(side * 0.13, 0.82, 0);
+                const thigh = new THREE.Mesh(sculptOrganic(new THREE.CylinderGeometry(0.10, 0.085, 0.42, 12, 5), 0.01, 8, side * 2), matPants);
+                thigh.position.y = -0.20;
+                const calf = new THREE.Mesh(sculptOrganic(new THREE.CylinderGeometry(0.082, 0.068, 0.38, 12, 5), 0.008, 8, side * 3), matPants);
+                calf.position.set(0, -0.54, 0.02);
+                const boot = new THREE.Mesh(sculptOrganic(new THREE.SphereGeometry(0.105, 10, 8), 0.01, 7, side), matLeather);
+                boot.scale.set(0.85, 0.62, 1.45);
+                boot.position.set(0, -0.75, -0.04);
+                hip.add(thigh, calf, boot);
+                return hip;
+            };
+            const legL = makeLeg(-1);
+            const legR = makeLeg(1);
+            grp.add(legL, legR);
 
-            // Chaqueta orgánica con pliegues, cinturón y mochila de lona gastada
-            const torso = new THREE.Mesh(sculptOrganic(new THREE.CylinderGeometry(0.24, 0.21, 0.68, 16, 10), 0.018, 7, 1.2), matJacket);
-            torso.scale.set(1.12, 1.0, 0.76);
-            torso.position.y = 1.12;
-            const belt = new THREE.Mesh(new THREE.CylinderGeometry(0.225, 0.225, 0.07, 16), matLeather);
+            // Pivote de torso (cintura en y = 0.82)
+            const torsoGrp = new THREE.Group();
+            torsoGrp.position.set(0, 0.82, 0);
+
+            const torsoMesh = new THREE.Mesh(sculptOrganic(new THREE.CylinderGeometry(0.23, 0.20, 0.66, 16, 8), 0.016, 7, 1.2), matJacket);
+            torsoMesh.scale.set(1.12, 1.0, 0.76);
+            torsoMesh.position.y = 0.32;
+            const belt = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.065, 16), matLeather);
             belt.scale.set(1.14, 1, 0.8);
-            belt.position.y = 0.83;
-            const backpack = new THREE.Mesh(sculptOrganic(new THREE.SphereGeometry(0.22, 14, 10), 0.022, 6, 4.1), matPack);
-            backpack.scale.set(0.95, 1.25, 0.62);
-            backpack.position.set(0, 1.16, 0.24);
-            grp.add(torso, belt, backpack);
+            belt.position.y = 0.03;
+            const backpack = new THREE.Mesh(sculptOrganic(new THREE.SphereGeometry(0.21, 12, 10), 0.02, 6, 4.1), matPack);
+            backpack.scale.set(0.95, 1.22, 0.60);
+            backpack.position.set(0, 0.36, 0.23);
+            torsoGrp.add(torsoMesh, belt, backpack);
 
-            // Mangas de chaqueta esculpidas + manos
-            for (const side of [-1, 1]) {
-                const shoulder = new THREE.Mesh(sculptOrganic(new THREE.SphereGeometry(0.115, 10, 8), 0.012, 7, side), matJacket);
-                shoulder.position.set(side * 0.29, 1.35, 0);
-                const sleeve = new THREE.Mesh(sculptOrganic(new THREE.CylinderGeometry(0.085, 0.068, 0.56, 10, 6), 0.012, 9, side + 5), matJacket);
-                sleeve.position.set(side * 0.31, 1.06, -0.05);
-                sleeve.rotation.x = 0.16;
-                const hand = new THREE.Mesh(sculptOrganic(new THREE.SphereGeometry(0.062, 10, 8), 0.008, 9, side), matSkin);
-                hand.position.set(side * 0.31, 0.76, -0.11);
-                grp.add(shoulder, sleeve, hand);
+            // Brazos articulados (hombro en y = 0.56 relativo a torso)
+            const makeArm = (side) => {
+                const shoulderPivot = new THREE.Group();
+                shoulderPivot.position.set(side * 0.29, 0.56, 0);
+                const cap = new THREE.Mesh(sculptOrganic(new THREE.SphereGeometry(0.11, 10, 8), 0.01, 7, side), matJacket);
+                const sleeve = new THREE.Mesh(sculptOrganic(new THREE.CylinderGeometry(0.082, 0.066, 0.54, 10, 5), 0.01, 9, side + 5), matJacket);
+                sleeve.position.set(0, -0.28, -0.02);
+                const handPivot = new THREE.Group();
+                handPivot.position.set(0, -0.56, -0.04);
+                const handMesh = new THREE.Mesh(sculptOrganic(new THREE.SphereGeometry(0.06, 10, 8), 0.006, 9, side), matSkin);
+                handPivot.add(handMesh);
+                shoulderPivot.add(cap, sleeve, handPivot);
+                return { shoulderPivot, handPivot };
+            };
+            const leftArmData = makeArm(-1);
+            const rightArmData = makeArm(1);
+            torsoGrp.add(leftArmData.shoulderPivot, rightArmData.shoulderPivot);
+
+            // Cabeza + capucha
+            const headGrp = new THREE.Group();
+            headGrp.position.set(0, 0.68, 0);
+            const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.072, 0.09, 0.12, 10), matSkin);
+            neck.position.y = 0.02;
+            const head = new THREE.Mesh(sculptOrganic(new THREE.SphereGeometry(0.16, 14, 12), 0.008, 6, 2.3), matSkin);
+            head.scale.set(0.92, 1.10, 0.98);
+            head.position.y = 0.15;
+            const hood = new THREE.Mesh(sculptOrganic(new THREE.SphereGeometry(0.20, 14, 12, 0, Math.PI * 2, 0, Math.PI * 0.72), 0.016, 7, 3.3), matHood);
+            hood.rotation.x = -0.35;
+            hood.position.set(0, 0.17, 0.03);
+            headGrp.add(neck, head, hood);
+            torsoGrp.add(headGrp);
+
+            grp.add(torsoGrp);
+            grp.traverse(c => { if (c.isMesh) { c.castShadow = true; c.receiveShadow = true; } });
+            grp.userData.limbs = {
+                legL, legR,
+                armL: leftArmData.shoulderPivot,
+                armR: rightArmData.shoulderPivot,
+                rightHand: rightArmData.handPivot,
+                torso: torsoGrp,
+                head: headGrp,
+                walkPhase: 0
+            };
+            return grp;
+        }
+
+        function animateSurvivorLimbs(grp, isMoving, isRunning, holdingFlashlight, dt) {
+            const L = grp && grp.userData ? grp.userData.limbs : null;
+            if (!L) return;
+
+            if (isMoving) {
+                const freq = isRunning ? 12.5 : 8.2;
+                const amp = isRunning ? 0.68 : 0.44;
+                L.walkPhase += dt * freq;
+                const s = Math.sin(L.walkPhase);
+                const c = Math.cos(L.walkPhase);
+
+                L.legL.rotation.x = s * amp;
+                L.legR.rotation.x = -s * amp;
+                L.armL.rotation.x = -s * (amp * 0.85);
+                L.torso.position.y = 0.82 + Math.abs(c) * (isRunning ? 0.055 : 0.028);
+                L.torso.rotation.y = s * 0.06;
+                L.torso.rotation.x = isRunning ? -0.10 : -0.03;
+            } else {
+                const t = performance.now() * 0.0022;
+                L.legL.rotation.x *= 0.82;
+                L.legR.rotation.x *= 0.82;
+                L.armL.rotation.x *= 0.82;
+                L.torso.position.y = 0.82 + Math.sin(t) * 0.012;
+                L.torso.rotation.y *= 0.82;
+                L.torso.rotation.x *= 0.82;
             }
 
-            // Cabeza orgánica esculpida + capucha desgastada de tela
-            const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.095, 0.14, 10), matSkin);
-            neck.position.y = 1.48;
-            const head = new THREE.Mesh(sculptOrganic(new THREE.SphereGeometry(0.165, 16, 14), 0.01, 6, 2.3), matSkin);
-            head.scale.set(0.92, 1.12, 0.98);
-            head.position.y = 1.63;
-            const hood = new THREE.Mesh(sculptOrganic(new THREE.SphereGeometry(0.205, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.72), 0.018, 7, 3.3), matHood);
-            hood.rotation.x = -0.35;
-            hood.position.set(0, 1.65, 0.03);
-            grp.add(neck, head, hood);
-
-            grp.traverse(c => { if (c.isMesh) { c.castShadow = true; c.receiveShadow = true; } });
-            return grp;
+            // Brazo derecho: si tiene linterna, la sostiene apuntando hacia adelante; si no, balancea al caminar
+            if (holdingFlashlight) {
+                const aimSway = isMoving ? Math.sin(L.walkPhase) * 0.05 : Math.sin(performance.now() * 0.002) * 0.015;
+                L.armR.rotation.x = THREE.MathUtils.lerp(L.armR.rotation.x, 1.38 + aimSway, 0.25);
+                L.armR.rotation.z = THREE.MathUtils.lerp(L.armR.rotation.z, -0.08, 0.25);
+            } else {
+                const targetArmR = isMoving ? Math.sin(L.walkPhase) * (isRunning ? 0.55 : 0.36) : 0;
+                L.armR.rotation.x = THREE.MathUtils.lerp(L.armR.rotation.x, targetArmR, 0.2);
+                L.armR.rotation.z = THREE.MathUtils.lerp(L.armR.rotation.z, 0, 0.2);
+            }
         }
 
         function createRemotePlayerAvatar(peerId) {
@@ -940,14 +1008,19 @@
             const grp = buildAAASurvivorMesh(0x13384a, 0x00e5ff);
 
             const flashGrp = new THREE.Group();
-            flashGrp.position.set(0.35, 1.15, -0.35);
-            const fBody = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.25, 8), new THREE.MeshStandardMaterial({ color: 0x222222, metalness: 0.7 }));
+            flashGrp.position.set(0, -0.04, 0);
+            flashGrp.rotation.x = -Math.PI / 2;
+            const fBody = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.038, 0.26, 8), new THREE.MeshStandardMaterial({ color: 0x1c1c1c, metalness: 0.7 }));
             fBody.rotation.x = Math.PI / 2;
             const spot = new THREE.SpotLight(0xfff4dd, 0, 18, Math.PI / 5, 0.55, 1.2);
-            spot.position.set(0, 0, -0.1);
+            spot.position.set(0, 0, -0.12);
             spot.target.position.set(0, 0, -5);
             flashGrp.add(fBody, spot, spot.target);
-            grp.add(flashGrp);
+            if (grp.userData.limbs && grp.userData.limbs.rightHand) {
+                grp.userData.limbs.rightHand.add(flashGrp);
+            } else {
+                grp.add(flashGrp);
+            }
             grp.position.set(WALL_SIZE, 0, WALL_SIZE);
             if (scene) scene.add(grp);
 
@@ -1072,6 +1145,8 @@
                 rp.alive = !data.isDead && !data.spectating;
                 rp.spectating = Boolean(data.spectating);
                 rp.group.visible = rp.alive;
+                rp.hasFlash = Boolean(data.hasFlash);
+                rp.flashGroup.visible = rp.hasFlash && rp.alive;
                 rp.spotLight.intensity = (data.hasFlash && data.flashOn && rp.alive) ? 6.0 : 0.0;
                 if (mpIsHost) mpBroadcast({ ...data, from: senderId }, peerId);
             }
@@ -1533,9 +1608,9 @@
                     ctxA.beginPath(); ctxA.arc(bx, by, br, 0, Math.PI * 2); ctxA.fill();
 
                     const pGradR = ctxR.createRadialGradient(bx, by, 4, bx, by, br);
-                    pGradR.addColorStop(0, 'rgba(16, 16, 16, 0.95)');
-                    pGradR.addColorStop(0.7, 'rgba(42, 42, 42, 0.85)');
-                    pGradR.addColorStop(1, 'rgba(240, 240, 240, 0)');
+                    pGradR.addColorStop(0, 'rgba(46, 46, 46, 0.98)');
+                    pGradR.addColorStop(0.7, 'rgba(64, 64, 64, 0.90)');
+                    pGradR.addColorStop(1, 'rgba(245, 245, 245, 0)');
                     ctxR.fillStyle = pGradR;
                     ctxR.beginPath(); ctxR.arc(bx, by, br, 0, Math.PI * 2); ctxR.fill();
                 }
@@ -1570,10 +1645,10 @@
             matFloor = new THREE.MeshStandardMaterial({
                 map: floorPBR.map,
                 bumpMap: floorPBR.bumpMap,
-                bumpScale: 0.08,
+                bumpScale: 0.14,
                 roughnessMap: floorPBR.roughnessMap,
-                roughness: 0.95,
-                metalness: 0.08
+                roughness: 0.98,
+                metalness: 0.16
             });
             matCeiling = new THREE.MeshStandardMaterial({
                 map: texCeiling,
@@ -3695,9 +3770,9 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
             playerBodyGroup = buildAAASurvivorMesh(0x182230, 0x44aaff);
             player.add(playerBodyGroup);
 
-            // Luz sutil de adaptación visual (permite orientarse a oscuras sin linterna sin romper el terror)
-            const eyeAdaptLight = new THREE.PointLight(0x667080, 0.35, 8.0);
-            eyeAdaptLight.position.set(0, 1.5, 0);
+            // Luz sutil de adaptación visual proyectada ligeramente al frente (no sobreilumina al propio personaje)
+            const eyeAdaptLight = new THREE.PointLight(0x5a6475, 0.24, 7.5);
+            eyeAdaptLight.position.set(0, 1.35, -1.1);
             player.add(eyeAdaptLight);
             
             playerPivot = new THREE.Group(); playerPivot.position.y = 1.6; player.add(playerPivot);
@@ -3773,7 +3848,14 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
             window.flashVolumetricCone.position.set(0, 0, -0.15);
             window.flashVolumetricCone.visible = false;
             flashModel.add(window.flashVolumetricCone);
-            playerPivot.add(flashModel); 
+            // En 3ª persona, la linterna va físicamente sujeta en la mano derecha del personaje
+            if (playerBodyGroup && playerBodyGroup.userData.limbs && playerBodyGroup.userData.limbs.rightHand) {
+                playerBodyGroup.userData.limbs.rightHand.add(flashModel);
+                flashModel.position.set(0, -0.04, 0);
+                flashModel.rotation.set(-Math.PI / 2, 0, 0);
+            } else {
+                playerPivot.add(flashModel);
+            }
             // Mantener flashModel y flashlight presentes para evitar recompilación de shaders
             flashModel.visible = true;
             handle.visible = hasFlashlight;
@@ -4124,13 +4206,17 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
             if (localCanControl && keys.v && !vPressed) { 
                 isFirstPerson = !isFirstPerson; vPressed = true; 
                 if(isFirstPerson) {
-                    // camera position is now handled in updateCameraCollision
                     if(playerBodyGroup) playerBodyGroup.visible = false;
-                    flashModel.position.set(0.15, -0.25, -0.45); flashModel.rotation.set(0, 0, 0); 
+                    playerPivot.add(flashModel);
+                    flashModel.position.set(0.20, -0.24, -0.45);
+                    flashModel.rotation.set(0, 0, 0);
                 } else {
-                    // camera position is now handled in updateCameraCollision
                     if(playerBodyGroup) playerBodyGroup.visible = true;
-                    flashModel.position.set(0.6, -0.5, 0.5);
+                    if (playerBodyGroup && playerBodyGroup.userData.limbs && playerBodyGroup.userData.limbs.rightHand) {
+                        playerBodyGroup.userData.limbs.rightHand.add(flashModel);
+                        flashModel.position.set(0, -0.04, 0);
+                        flashModel.rotation.set(-Math.PI / 2, 0, 0);
+                    }
                 }
             }
             if (!keys.v) vPressed = false;
@@ -4210,22 +4296,28 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
                     lastStepTime = time;
                 }
 
-                // Movimiento del arma
-                if(flashModel) {
-                    const weaponBobX = Math.cos(time * 0.008) * (isFirstPerson ? 0.01 : 0.02);
-                    const weaponBobY = Math.sin(time * bobSpeed + 0.5) * (isFirstPerson ? 0.02 : 0.03);
-                    
-                    flashModel.position.x = (isFirstPerson ? 0.15 : 0.6) + weaponBobX;
-                    flashModel.position.y = (isFirstPerson ? -0.25 : -0.5) + weaponBobY;
-                    flashModel.rotation.x = weaponBobY;
+                // Movimiento de la linterna solo en 1ª persona (en 3ª persona sigue la mano del personaje)
+                if(flashModel && isFirstPerson) {
+                    const weaponBobX = Math.cos(time * 0.008) * 0.01;
+                    const weaponBobY = Math.sin(time * bobSpeed + 0.5) * 0.02;
+                    flashModel.position.set(0.20 + weaponBobX, -0.24 + weaponBobY, -0.45);
+                    flashModel.rotation.set(weaponBobY, 0, 0);
                 }
             } else {
-                // Respiración (Idle) - Sin sonido de pasos
                 playerPivot.position.y = 1.6 + Math.sin(time * 0.003) * 0.01;
-                if(flashModel) {
-                    flashModel.position.x = isFirstPerson ? 0.15 : 0.6;
-                    flashModel.position.y = (isFirstPerson ? -0.25 : -0.5) + Math.sin(time * 0.003) * 0.005;
-                    flashModel.rotation.x = 0;
+                if(flashModel && isFirstPerson) {
+                    flashModel.position.set(0.20, -0.24 + Math.sin(time * 0.003) * 0.005, -0.45);
+                    flashModel.rotation.set(0, 0, 0);
+                }
+            }
+
+            // Animación real de caminata / carrera del personaje en 3ª persona
+            if (playerBodyGroup) {
+                animateSurvivorLimbs(playerBodyGroup, isMoving && localCanControl, isRunningState && localCanControl, hasFlashlight, delta);
+                // Inclinar ligeramente el brazo con linterna según la mira vertical
+                if (!isFirstPerson && hasFlashlight && playerBodyGroup.userData.limbs) {
+                    const pitchVal = playerPivot ? playerPivot.rotation.x : 0;
+                    playerBodyGroup.userData.limbs.armR.rotation.x += pitchVal * 0.85;
                 }
             }
 
@@ -4687,9 +4779,11 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
                 for (const pid in remotePlayers) {
                     const rp = remotePlayers[pid];
                     if (rp && rp.group) {
+                        const moveStep = rp.group.position.distanceTo(rp.targetPos);
                         rp.group.position.lerp(rp.targetPos, 0.22);
                         const dyRot = Math.atan2(Math.sin(rp.targetRotY - rp.group.rotation.y), Math.cos(rp.targetRotY - rp.group.rotation.y));
                         rp.group.rotation.y += dyRot * 0.22;
+                        animateSurvivorLimbs(rp.group, moveStep > 0.02, moveStep > 0.18, Boolean(rp.hasFlash), dt);
                     }
                 }
                 if (nowTime - lastMpPlayerSend > 50) {
