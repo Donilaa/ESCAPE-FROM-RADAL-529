@@ -4028,6 +4028,10 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
                     if (distToPlayer < 2.2 && isGameActive) {
                         isGameActive = false;
                         playSound('scream');
+                        if (masterFilter && droneGain && audioCtx) {
+                            masterFilter.frequency.setTargetAtTime(22000, audioCtx.currentTime, 0.15);
+                            droneGain.gain.setTargetAtTime(0, audioCtx.currentTime, 0.15);
+                        }
                         document.getElementById('game-over').classList.remove('hidden');
                         document.getElementById('final-level').innerText = level;
                         try { document.exitPointerLock(); } catch(e) {}
@@ -4143,6 +4147,10 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
                         if(!isGameActive) return;
                         isGameActive = false;
                         playSound('scream');
+                        if (masterFilter && droneGain && audioCtx) {
+                            masterFilter.frequency.setTargetAtTime(22000, audioCtx.currentTime, 0.15);
+                            droneGain.gain.setTargetAtTime(0, audioCtx.currentTime, 0.15);
+                        }
                         document.getElementById('game-over').classList.remove('hidden');
                         document.getElementById('final-level').innerText = level;
                         document.querySelectorAll('.hud-box, #stamina-container, #stamina-label').forEach(el => el.classList.remove('hidden'));
@@ -4153,8 +4161,9 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
 
             // --- EFECTOS GLOBALES DE PELIGRO Y AUDIO (Ejecutados una sola vez fuera del bucle de monstruos) ---
             const STATIC_RANGE = 15.0;
+            const aliveForAudio = isGameActive && !mpSpectating;
             let staticIntensity = 0;
-            if (closest < STATIC_RANGE) {
+            if (aliveForAudio && closest < STATIC_RANGE) {
                 staticIntensity = 1.0 - (closest / STATIC_RANGE);
                 if(closest < 5.0) staticIntensity = 1.0; 
             }
@@ -4162,7 +4171,7 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
             if(noiseDiv) noiseDiv.style.opacity = Math.min(0.95, staticIntensity);
 
             if(masterFilter && droneGain && audioCtx) {
-                if (closest < 15.0) {
+                if (aliveForAudio && closest < 15.0) {
                     const muffledFreq = 200 + (closest / 15.0) * 20000;
                     masterFilter.frequency.setTargetAtTime(muffledFreq, audioCtx.currentTime, 0.1);
 
@@ -4172,14 +4181,14 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
                     droneOsc.frequency.setTargetAtTime(40 + (intensity * 20), audioCtx.currentTime, 0.1);
                     droneFilter.frequency.setTargetAtTime(100 + (intensity * 100), audioCtx.currentTime, 0.1);
                 } else {
-                    masterFilter.frequency.setTargetAtTime(22000, audioCtx.currentTime, 0.5);
-                    droneGain.gain.setTargetAtTime(0, audioCtx.currentTime, 0.5);
-                    droneOsc.frequency.setTargetAtTime(40, audioCtx.currentTime, 0.5);
+                    masterFilter.frequency.setTargetAtTime(22000, audioCtx.currentTime, 0.25);
+                    droneGain.gain.setTargetAtTime(0, audioCtx.currentTime, 0.25);
+                    droneOsc.frequency.setTargetAtTime(40, audioCtx.currentTime, 0.25);
                 }
             }
 
             const dangerEl = domDangerOverlay || document.getElementById('danger-overlay');
-            if(dangerEl) dangerEl.style.opacity = closest < 8 ? (8 - closest) / 8 : 0;
+            if(dangerEl) dangerEl.style.opacity = (aliveForAudio && closest < 8) ? (8 - closest) / 8 : 0;
 
             // --- SINCRONIZACIÓN MULTIJUGADOR EN TIEMPO REAL ---
             if (mpActive) {
