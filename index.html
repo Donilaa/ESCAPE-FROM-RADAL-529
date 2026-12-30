@@ -1082,8 +1082,8 @@
         }
 
         function buildAAASurvivorMesh(suitHex, visorHex) {
-            // player.glb tiene el nodo Survivor escalado a 0.553 sobre su bbox bruto (78.2), por lo que 3.28 da exactamente ~1.82m reales
-            const glbPlayer = cloneNormalizedGLB('player', 3.28, 'ground');
+            // player.glb tiene escala interna reducida; 4.25 da estatura humana completa en los pasillos de 3m
+            const glbPlayer = cloneNormalizedGLB('player', 4.25, 'ground');
             if (glbPlayer) {
                 glbPlayer.root.rotation.y = Math.PI;
                 glbPlayer.group.userData.handBone = glbPlayer.root.getObjectByName('HuesoMano_R_019') || glbPlayer.root.getObjectByName('ControladorMano_R') || null;
@@ -1393,11 +1393,23 @@
                 if (level === 1 || wasLateJoiner) {
                     hasFlashlight = false;
                     isFlashlightOn = false;
+                    stamina = 100;
                     battery = 100;
                     batteryCount = 0;
+                    document.getElementById('stamina-bar').style.width = '100%';
+                    document.getElementById('battery-bar').style.width = '100%';
+                    document.getElementById('battery-count').innerText = '[0]';
                     document.getElementById('battery-label').classList.add('hidden');
                     document.getElementById('battery-container').classList.add('hidden');
                 }
+                for (const pid in remotePlayers) {
+                    if (remotePlayers[pid]) {
+                        remotePlayers[pid].alive = true;
+                        remotePlayers[pid].spectating = false;
+                        remotePlayers[pid].wasDead = false;
+                    }
+                }
+                if (playerBodyGroup) playerBodyGroup.visible = !isFirstPerson;
                 document.getElementById('game-over').classList.add('hidden');
                 document.getElementById('next-level').classList.add('hidden');
                 mpStartGameplayUI();
@@ -1479,6 +1491,64 @@
                     mpHostAdvanceLevel();
                 }
             }
+            else if (data.type === 'requestRestart' && mpIsHost) {
+                mpHostRestartMatch();
+            }
+        }
+
+        function mpHostRestartMatch() {
+            if (!mpIsHost) return;
+            mpAdvancingLevel = false;
+            mpMatchStarted = true;
+            mpSpectating = false;
+            mpSpectateDead = false;
+            mpSpectateTargetId = null;
+            keys.e = false;
+
+            level = 1;
+            stamina = 100;
+            battery = 100;
+            batteryCount = 0;
+            hasFlashlight = false;
+            isFlashlightOn = false;
+            if (flashModel) flashModel.visible = false;
+            if (playerBodyGroup) playerBodyGroup.visible = !isFirstPerson;
+
+            for (const pid in remotePlayers) {
+                if (remotePlayers[pid]) {
+                    remotePlayers[pid].alive = true;
+                    remotePlayers[pid].spectating = false;
+                    remotePlayers[pid].wasDead = false;
+                }
+            }
+
+            mpActivePlayersCount = 1 + Object.keys(mpConns).length;
+            mpNewFlashlightsCount = mpActivePlayersCount;
+            mpSeed = Math.floor(Math.random() * 900000) + 10000;
+
+            document.getElementById('game-over').classList.add('hidden');
+            document.getElementById('next-level').classList.add('hidden');
+            const deadBar = document.getElementById('mp-dead-spectate-bar');
+            if (deadBar) deadBar.classList.add('hidden');
+            document.getElementById('stamina-bar').style.width = '100%';
+            document.getElementById('battery-bar').style.width = '100%';
+            document.getElementById('battery-count').innerText = '[0]';
+            document.getElementById('battery-label').classList.add('hidden');
+            document.getElementById('battery-container').classList.add('hidden');
+
+            mpStartGameplayUI();
+            isGameActive = true;
+            isPaused = false;
+            loadLevel(mpSeed);
+
+            mpBroadcast({
+                type: 'startMatch',
+                level: 1,
+                seed: mpSeed,
+                activeCount: mpActivePlayersCount,
+                newFlashlights: mpNewFlashlightsCount
+            });
+            showMessage(`REINICIANDO PARTIDA (${mpActivePlayersCount} JUGADORES)`);
         }
 
         function mpHostAdvanceLevel() {
@@ -2650,6 +2720,15 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
                 const btnRetry = document.getElementById('btn-retry');
                 if (btnRetry) {
                     btnRetry.addEventListener('click', () => {
+                        if (mpActive) {
+                            if (mpIsHost) {
+                                mpHostRestartMatch();
+                            } else {
+                                mpBroadcast({ type: 'requestRestart' });
+                                showMessage('SOLICITANDO REINICIO AL EQUIPO...');
+                            }
+                            return;
+                        }
                         // 1. Ocultar pantalla de Game Over
                         document.getElementById('game-over').classList.add('hidden');
 
@@ -3055,6 +3134,14 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
                 glbDoor.root.rotation.y = Math.PI / 2;
                 const grp = glbDoor.group;
                 const horrorColor = getHorrorColor(color);
+                // Fondo negro absoluto detrás de la abertura/rejas de la puerta para que no se vea la pared
+                const blackVoid = new THREE.Mesh(
+                    new THREE.PlaneGeometry(1.22, 2.54),
+                    new THREE.MeshBasicMaterial({ color: 0x000000, side: THREE.DoubleSide })
+                );
+                blackVoid.position.set(0, 1.28, -0.025);
+                grp.add(blackVoid);
+
                 const led = new THREE.Mesh(
                     new THREE.BoxGeometry(0.36, 0.10, 0.12),
                     new THREE.MeshBasicMaterial({ color: horrorColor })
@@ -3068,10 +3155,10 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
                 const currentGrid = (numFloors > 1) ? mazeGrid[floorIdx] : mazeGrid;
                 let rot = 0, offX = 0, offZ = 0;
                 if (currentGrid[x] && currentGrid[x][z] === 1) {
-                    if (currentGrid[x+1] && currentGrid[x+1][z] === 0) { rot = Math.PI/2; offX = WALL_SIZE/2 + 0.05; }
-                    else if (currentGrid[x-1] && currentGrid[x-1][z] === 0) { rot = -Math.PI/2; offX = -WALL_SIZE/2 - 0.05; }
-                    else if (currentGrid[x][z+1] && currentGrid[x][z+1] === 0) { rot = 0; offZ = WALL_SIZE/2 + 0.05; }
-                    else { rot = Math.PI; offZ = -WALL_SIZE/2 - 0.05; }
+                    if (currentGrid[x+1] && currentGrid[x+1][z] === 0) { rot = Math.PI/2; offX = WALL_SIZE/2 + 0.08; }
+                    else if (currentGrid[x-1] && currentGrid[x-1][z] === 0) { rot = -Math.PI/2; offX = -WALL_SIZE/2 - 0.08; }
+                    else if (currentGrid[x][z+1] && currentGrid[x][z+1] === 0) { rot = 0; offZ = WALL_SIZE/2 + 0.08; }
+                    else { rot = Math.PI; offZ = -WALL_SIZE/2 - 0.08; }
                 }
                 grp.rotation.y = rot;
                 grp.position.set(x*WALL_SIZE + offX, floorIdx * FLOOR_HEIGHT, z*WALL_SIZE + offZ);
@@ -3973,9 +4060,9 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
                         const mats = Array.isArray(c.material) ? c.material : [c.material];
                         mats.forEach(mat => {
                             if (!mat.userData || !mat.userData._radalDarkened) {
-                                if (mat.color) mat.color.multiplyScalar(0.32);
-                                if (mat.emissive && mat.emissive.getHex() !== 0) mat.emissive.multiplyScalar(0.45);
-                                if (mat.roughness !== undefined) mat.roughness = Math.max(mat.roughness, 0.78);
+                                if (mat.color) mat.color.multiplyScalar(0.58);
+                                if (mat.emissive && mat.emissive.getHex() !== 0) mat.emissive.multiplyScalar(0.7);
+                                if (mat.roughness !== undefined) mat.roughness = Math.max(mat.roughness, 0.72);
                                 mat.userData = mat.userData || {};
                                 mat.userData._radalDarkened = true;
                                 mat.needsUpdate = true;
@@ -3983,7 +4070,7 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
                         });
                     }
                 });
-                const monsterLight = new THREE.PointLight(0xff0000, 0.85, 5.5);
+                const monsterLight = new THREE.PointLight(0xff0000, 1.1, 6.0);
                 monsterLight.position.set(0, 1.6, 0.35);
                 grp.add(monsterLight);
 
