@@ -1561,7 +1561,7 @@
         }
 
         function createAAAFloorPBR() {
-            const S = 512;
+            const S = 1024;
             const cAlb = document.createElement('canvas'); cAlb.width = S; cAlb.height = S;
             const ctxA = cAlb.getContext('2d');
             const cBump = document.createElement('canvas'); cBump.width = S; cBump.height = S;
@@ -1571,10 +1571,10 @@
 
             ctxA.fillStyle = '#202226'; ctxA.fillRect(0, 0, S, S);
             ctxB.fillStyle = '#858585'; ctxB.fillRect(0, 0, S, S);
-            ctxR.fillStyle = '#dcdcdc'; ctxR.fillRect(0, 0, S, S);
+            ctxR.fillStyle = '#ececec'; ctxR.fillRect(0, 0, S, S);
 
             // Textura rugosa de losas industriales
-            for (let i = 0; i < 16000; i++) {
+            for (let i = 0; i < 32000; i++) {
                 const x = Math.random() * S, y = Math.random() * S;
                 const v = 24 + Math.floor(Math.random() * 26);
                 ctxA.fillStyle = `rgb(${v},${v+1},${v+3})`;
@@ -1584,7 +1584,7 @@
                 ctxB.fillRect(x, y, 2, 2);
             }
 
-            // Rejilla de baldosas de hormigón desgastado
+            // Rejilla de baldosas de hormigón desgastado (8x8 losas por hoja de 1024px)
             ctxA.strokeStyle = 'rgba(6,6,8,0.85)'; ctxA.lineWidth = 4;
             ctxB.strokeStyle = '#181818'; ctxB.lineWidth = 5;
             for (let g = 0; g < S; g += 128) {
@@ -1594,23 +1594,26 @@
                 ctxB.beginPath(); ctxB.moveTo(g, 0); ctxB.lineTo(g, S); ctxB.stroke();
             }
 
-            // Charcos orgánicos irregulares que SOLO brillan cuando les da la linterna o las ampolletas
-            for (let p = 0; p < 5; p++) {
-                const px = 70 + Math.random() * (S - 140);
-                const py = 70 + Math.random() * (S - 140);
-                for (let blob = 0; blob < 3; blob++) {
-                    const bx = px + (Math.random() - 0.5) * 45;
-                    const by = py + (Math.random() - 0.5) * 45;
-                    const br = 35 + Math.random() * 55;
+            // Solo 3 charcos distintos y espaciados en una hoja grande de 1024px (sin repetición obvia)
+            const puddleSpecs = [
+                { cx: 210, cy: 260, blobs: 5, spreadX: 95, spreadY: 45, minR: 28, maxR: 62 }, // Filtración alargada
+                { cx: 760, cy: 310, blobs: 4, spreadX: 55, spreadY: 60, minR: 22, maxR: 48 }, // Charco pequeño irregular
+                { cx: 520, cy: 790, blobs: 6, spreadX: 110, spreadY: 80, minR: 35, maxR: 78 } // Charco amplio orgánico
+            ];
+            for (const spec of puddleSpecs) {
+                for (let b = 0; b < spec.blobs; b++) {
+                    const bx = spec.cx + (Math.random() - 0.5) * spec.spreadX;
+                    const by = spec.cy + (Math.random() - 0.5) * spec.spreadY;
+                    const br = spec.minR + Math.random() * (spec.maxR - spec.minR);
                     const pGradA = ctxA.createRadialGradient(bx, by, 4, bx, by, br);
-                    pGradA.addColorStop(0, 'rgba(8, 10, 12, 0.65)');
+                    pGradA.addColorStop(0, 'rgba(8, 10, 12, 0.68)');
                     pGradA.addColorStop(1, 'rgba(8, 10, 12, 0)');
                     ctxA.fillStyle = pGradA;
                     ctxA.beginPath(); ctxA.arc(bx, by, br, 0, Math.PI * 2); ctxA.fill();
 
                     const pGradR = ctxR.createRadialGradient(bx, by, 4, bx, by, br);
-                    pGradR.addColorStop(0, 'rgba(46, 46, 46, 0.98)');
-                    pGradR.addColorStop(0.7, 'rgba(64, 64, 64, 0.90)');
+                    pGradR.addColorStop(0, 'rgba(42, 42, 42, 0.98)');
+                    pGradR.addColorStop(0.68, 'rgba(62, 62, 62, 0.88)');
                     pGradR.addColorStop(1, 'rgba(245, 245, 245, 0)');
                     ctxR.fillStyle = pGradR;
                     ctxR.beginPath(); ctxR.arc(bx, by, br, 0, Math.PI * 2); ctxR.fill();
@@ -3084,9 +3087,9 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
             // Suelo del piso
             if (floorIdx === 0) {
                 const floorGeo = new THREE.PlaneGeometry(mazeSize*WALL_SIZE, mazeSize*WALL_SIZE, mazeSize*2, mazeSize*2);
-                if(matFloor.map) matFloor.map.repeat.set(mazeSize/2, mazeSize/2);
-                if(matFloor.bumpMap) matFloor.bumpMap.repeat.set(mazeSize/2, mazeSize/2);
-                if(matFloor.roughnessMap) matFloor.roughnessMap.repeat.set(mazeSize/2, mazeSize/2);
+                if(matFloor.map) matFloor.map.repeat.set(mazeSize/4, mazeSize/4);
+                if(matFloor.bumpMap) matFloor.bumpMap.repeat.set(mazeSize/4, mazeSize/4);
+                if(matFloor.roughnessMap) matFloor.roughnessMap.repeat.set(mazeSize/4, mazeSize/4);
                 const floor = new THREE.Mesh(floorGeo, matFloor);
                 floor.receiveShadow = true;
                 floor.rotation.x = -Math.PI/2;
@@ -3861,7 +3864,7 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
             // Luz de rebote global (GI Bounce) permanente en escena (0ms recompilación)
             // Simula el rebote del haz de linterna al fondo del pasillo para que los charcos del suelo
             // reflejen dinámicamente la luz dorada de la linterna exactamente como en un motor AAA
-            window.flashBounceLight = new THREE.PointLight(0xffe8c2, 0, 11, 1.4);
+            window.flashBounceLight = new THREE.PointLight(0xffe8c2, 0, 22, 1.1);
             scene.add(window.flashBounceLight);
 
             // Mantener flashModel y flashlight presentes para evitar recompilación de shaders
@@ -4242,17 +4245,17 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
                     flashlight.target.getWorldPosition(fTgt);
                     const fDir = fTgt.sub(fOrig).normalize();
                     cameraRaycaster.set(fOrig, fDir);
-                    cameraRaycaster.far = 14.0;
+                    cameraRaycaster.far = 24.0;
                     const hits = cameraRaycaster.intersectObjects(walls, false);
-                    let bounceDist = 6.5;
-                    if (hits.length > 0 && hits[0].distance < 12.0) {
-                        bounceDist = Math.max(1.5, hits[0].distance - 0.6);
+                    let bounceDist = 14.0;
+                    if (hits.length > 0 && hits[0].distance < 22.0) {
+                        bounceDist = Math.max(1.8, hits[0].distance - 0.7);
                     }
                     const bx = fOrig.x + fDir.x * bounceDist;
-                    const by = Math.max(player.position.y + 0.65, Math.min(player.position.y + 3.2, fOrig.y + fDir.y * bounceDist));
+                    const by = Math.max(player.position.y + 0.75, Math.min(player.position.y + 3.4, fOrig.y + fDir.y * bounceDist));
                     const bz = fOrig.z + fDir.z * bounceDist;
                     window.flashBounceLight.position.lerp(new THREE.Vector3(bx, by, bz), 0.35);
-                    window.flashBounceLight.intensity = (performance.now() < flashEndTime) ? 5.0 : 1.75;
+                    window.flashBounceLight.intensity = (performance.now() < flashEndTime) ? 5.5 : 2.1;
                     cameraRaycaster.far = Infinity;
                 } else {
                     window.flashBounceLight.intensity = 0;
