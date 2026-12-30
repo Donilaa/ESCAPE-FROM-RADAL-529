@@ -481,6 +481,7 @@
 
     <div id="ui-layer">
         <div id="hud-top" class="hud-box hidden">NIVEL: <span id="level-display">1</span> | OBJETIVO: BUSCA LA LLAVE</div>
+        <div id="hud-mp-info" class="hud-box hidden" style="top: 20px; right: 20px; color: #00e5ff; border-color: #00e5ff;"></div>
         <div id="hud-keys" class="hidden"></div>
         <div id="stamina-label" class="hidden">ENERGÍA</div>
         <div id="stamina-container" class="hidden"><div id="stamina-bar"></div></div>
@@ -495,6 +496,7 @@
             <h1 class="title-main">ESCAPE FROM<br>RADAL 529</h1>
             
             <button class="pause-btn" id="btn-play-game">INICIAR MISIÓN</button>
+            <button class="pause-btn" id="btn-show-mp" style="color: #00e5ff; border-left-color: #00e5ff;">MULTIJUGADOR (CO-OP)</button>
             <button class="pause-btn" id="btn-show-levels" style="color: #ff9900; border-left-color: #ff9900;">MODO PRUEBA (SELECTOR DE NIVEL)</button>
             <button class="pause-btn" id="btn-show-controls">PROTOCOLO DE CONTROL</button>
             
@@ -540,7 +542,23 @@
             <button class="pause-btn" id="btn-back-levels" style="margin-top: 20px; text-align: center;">VOLVER</button>
         </div>
 
-        <div class="version-tag">V1.4 FINAL</div>
+        <div id="mp-panel" style="display: none; flex-direction: column; align-items: center; max-width: 520px; width: 90%;">
+            <h2 style="font-family: 'Black Ops One'; color: #00e5ff; font-size: 34px; margin-bottom: 18px; text-shadow: 2px 2px 0 #000;">
+                MULTIJUGADOR CO-OP
+            </h2>
+            <div style="background: rgba(0,0,0,0.88); padding: 22px; border: 1px solid #00e5ff; width: 100%; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; gap: 14px;">
+                <button class="pause-btn" id="btn-mp-create" style="width: 100%; text-align: center; color: #00ff88; border-left-color: #00ff88; font-size: 20px;">CREAR SALA (CÓDIGO ÚNICO)</button>
+                <div style="width: 100%; border-top: 1px dashed #333; padding-top: 14px; display: flex; flex-direction: column; align-items: center; gap: 10px;">
+                    <div style="font-family: 'PixelFont'; font-size: 10px; color: #aaa;">O INGRESA EL CÓDIGO DE TU AMIGO:</div>
+                    <input id="mp-code-input" type="text" maxlength="8" placeholder="EJ: K8P2XM" style="width: 80%; padding: 10px; background: #111; border: 2px solid #00e5ff; color: #fff; font-family: 'PixelFont'; font-size: 16px; text-align: center; text-transform: uppercase; letter-spacing: 4px; outline: none;" />
+                    <button class="pause-btn" id="btn-mp-join" style="width: 100%; text-align: center; color: #00e5ff; border-left-color: #00e5ff; font-size: 20px;">UNIRSE A SALA</button>
+                </div>
+                <div id="mp-status" style="font-family: 'PixelFont'; font-size: 10px; color: #ffdd44; min-height: 18px; text-align: center; line-height: 1.5;"></div>
+            </div>
+            <button class="pause-btn" id="btn-back-mp" style="margin-top: 18px; text-align: center;">VOLVER</button>
+        </div>
+
+        <div class="version-tag">V1.5 CO-OP</div>
     </div>
 
     <div id="game-over" class="hidden">
@@ -562,6 +580,7 @@
         </div>
 
     <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
 
     <script>
         function logError(msg) {
@@ -623,6 +642,304 @@
         let bloodRuneMaterials = [];
 
         let mazeGrid = []; let monsters = []; let objects = []; let collidables = [];
+
+        // --- SISTEMA MULTIJUGADOR P2P GRATUITO (PeerJS WebRTC) ---
+        let mpActive = false;
+        let mpIsHost = false;
+        let mpPeer = null;
+        let mpRoomCode = '';
+        let mpSeed = 0;
+        let mpConns = {}; // peerId -> DataConnection
+        let remotePlayers = {}; // peerId -> { group, spotLight, flashGroup, targetPos, targetRotY, alive }
+        let lastMpPlayerSend = 0;
+        let lastMpMonsterSend = 0;
+
+        function createSeededRandom(seed) {
+            let a = seed >>> 0;
+            return function() {
+                a |= 0; a = (a + 0x6D2B79F5) | 0;
+                let t = Math.imul(a ^ (a >>> 15), 1 | a);
+                t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+                return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+            };
+        }
+
+        function generateRoomCode() {
+            const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+            let code = '';
+            for (let i = 0; i < 6; i++) code += chars[Math.floor(Math.random() * chars.length)];
+            return code;
+        }
+
+        function updateMpHud() {
+            const el = document.getElementById('hud-mp-info');
+            if (!el) return;
+            if (!mpActive) { el.classList.add('hidden'); return; }
+            const count = 1 + Object.keys(mpConns).length;
+            el.classList.remove('hidden');
+            el.innerText = `SALA: ${mpRoomCode} | JUGADORES: ${count}`;
+        }
+
+        function mpBroadcast(data, excludePeerId = null) {
+            if (!mpActive) return;
+            for (const pid in mpConns) {
+                if (pid === excludePeerId) continue;
+                const conn = mpConns[pid];
+                if (conn && conn.open) {
+                    try { conn.send(data); } catch(e) {}
+                }
+            }
+        }
+
+        function createRemotePlayerAvatar(peerId) {
+            if (remotePlayers[peerId]) return remotePlayers[peerId];
+            const grp = new THREE.Group();
+            const matSuit = new THREE.MeshStandardMaterial({ color: 0x0b3a4a, roughness: 0.6 });
+            const matSkin = new THREE.MeshStandardMaterial({ color: 0x664433, roughness: 0.8 });
+            const matGlow = new THREE.MeshBasicMaterial({ color: 0x00e5ff });
+
+            const body = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.85, 0.32), matSuit);
+            body.position.y = 0.9;
+            const head = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.48, 0.4), matSkin);
+            head.position.y = 1.58;
+            const visor = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.08, 0.06), matGlow);
+            visor.position.set(0, 1.62, -0.21);
+
+            const flashGrp = new THREE.Group();
+            flashGrp.position.set(0.35, 1.15, -0.35);
+            const fBody = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.25, 8), new THREE.MeshStandardMaterial({ color: 0x222222 }));
+            fBody.rotation.x = Math.PI / 2;
+            const spot = new THREE.SpotLight(0xfff4dd, 0, 18, Math.PI / 5, 0.4, 1);
+            spot.position.set(0, 0, -0.1);
+            spot.target.position.set(0, 0, -5);
+            flashGrp.add(fBody, spot, spot.target);
+
+            grp.add(body, head, visor, flashGrp);
+            grp.position.set(WALL_SIZE, 0, WALL_SIZE);
+            if (scene) scene.add(grp);
+
+            const rp = {
+                group: grp,
+                spotLight: spot,
+                flashGroup: flashGrp,
+                targetPos: new THREE.Vector3(WALL_SIZE, 0, WALL_SIZE),
+                targetRotY: 0,
+                alive: true
+            };
+            remotePlayers[peerId] = rp;
+            return rp;
+        }
+
+        function removeRemotePlayerAvatar(peerId) {
+            const rp = remotePlayers[peerId];
+            if (rp) {
+                if (scene && rp.group) scene.remove(rp.group);
+                delete remotePlayers[peerId];
+            }
+        }
+
+        function handleMpMessage(peerId, data) {
+            if (!data || !data.type) return;
+
+            if (data.type === 'init') {
+                // Cliente recibe estado exacto del laberinto del Host
+                level = data.level;
+                mpSeed = data.seed;
+                if (level >= 2) {
+                    hasFlashlight = true;
+                    isFlashlightOn = true;
+                    battery = 100;
+                    if (batteryCount < 1) batteryCount = 2;
+                }
+                loadLevel(mpSeed);
+                if (data.keysHeld) {
+                    for (const k of ['red', 'blue', 'green']) {
+                        if (data.keysHeld[k]) {
+                            keysHeld[k] = true;
+                            const slot = document.getElementById('slot-' + k);
+                            if (slot) { slot.classList.add('has-' + k); slot.innerText = 'OK'; }
+                        }
+                    }
+                }
+                document.getElementById('next-level').classList.add('hidden');
+                isGameActive = true;
+                updateMpHud();
+                showMessage(`CONECTADO A SALA ${mpRoomCode} (NIVEL ${level})`);
+            }
+            else if (data.type === 'player') {
+                const rp = createRemotePlayerAvatar(peerId);
+                rp.targetPos.set(data.x, data.y, data.z);
+                rp.targetRotY = data.rotY;
+                rp.alive = !data.isDead;
+                rp.group.visible = !data.isDead;
+                rp.spotLight.intensity = (data.hasFlash && data.flashOn && !data.isDead) ? 6.0 : 0.0;
+                // Si somos Host, reenviar a otros clientes (soporta 3-4 jugadores)
+                if (mpIsHost) mpBroadcast({ ...data, from: peerId }, peerId);
+            }
+            else if (data.type === 'monsters' && !mpIsHost) {
+                const list = data.list || [];
+                for (let i = 0; i < list.length && i < monsters.length; i++) {
+                    const m = monsters[i];
+                    const md = list[i];
+                    m.userData.netTargetPos = new THREE.Vector3(md.x, md.y, md.z);
+                    m.userData.netTargetRotY = md.rotY;
+                    if (md.stunned) m.userData.stunnedUntil = performance.now() + 300;
+                }
+            }
+            else if (data.type === 'key') {
+                if (!keysHeld[data.color]) {
+                    keysHeld[data.color] = true;
+                    playSound('item');
+                    const slot = document.getElementById('slot-' + data.color);
+                    if (slot) { slot.classList.add('has-' + data.color); slot.innerText = 'OK'; }
+                    showMessage('COMPAÑERO RECOGIÓ LLAVE ' + data.color.toUpperCase());
+                    // Ocultar llave en el mapa local
+                    for (let i = objects.length - 1; i >= 0; i--) {
+                        if (objects[i] && objects[i].userData.type === 'key' && objects[i].userData.color === data.color) {
+                            collectObject(objects[i], i);
+                        }
+                    }
+                    if (mpIsHost) mpBroadcast(data, peerId);
+                }
+            }
+            else if (data.type === 'flashStun' && mpIsHost) {
+                const stunPos = new THREE.Vector3(data.x, data.y, data.z);
+                const now = performance.now();
+                monsters.forEach(m => {
+                    if (stunPos.distanceTo(m.position) < 10.0) m.userData.stunnedUntil = now + 3000;
+                });
+            }
+            else if (data.type === 'requestNextLevel' && mpIsHost) {
+                mpHostAdvanceLevel();
+            }
+        }
+
+        function mpHostAdvanceLevel() {
+            if (!mpIsHost || !isGameActive) return;
+            isGameActive = false;
+            playSound('unlock');
+            showMessage('ABRIENDO PUERTA (EQUIPO)...');
+            document.getElementById('next-level').classList.remove('hidden');
+
+            setTimeout(() => {
+                level++;
+                if (level > 5) {
+                    document.getElementById('next-level').classList.add('hidden');
+                    const vicScreen = document.getElementById('victory-screen');
+                    if (vicScreen) vicScreen.classList.remove('hidden');
+                    try { document.exitPointerLock(); } catch(e) {}
+                    return;
+                }
+                mpSeed = Math.floor(Math.random() * 900000) + 10000;
+                loadLevel(mpSeed);
+                document.getElementById('next-level').classList.add('hidden');
+                isGameActive = true;
+                mpBroadcast({ type: 'init', level: level, seed: mpSeed, keysHeld: keysHeld });
+            }, 1800);
+        }
+
+        function mpStartGameplayUI() {
+            stopMenuMusic();
+            isGameActive = true;
+            document.getElementById('main-menu-layer').style.display = 'none';
+            document.querySelectorAll('#stamina-container, #stamina-label, .hud-label:not(#battery-label)').forEach(el => el.classList.remove('hidden'));
+            document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.classList.remove('hidden'));
+            try { document.body.requestPointerLock(); } catch(e) {}
+            if (!audioCtx) { audioCtx = new (window.AudioContext || window.webkitAudioContext)(); }
+            else if (audioCtx.state === 'suspended') { audioCtx.resume(); }
+            setupAudioSystem();
+            lastTime = performance.now();
+            updateMpHud();
+        }
+
+        function mpCreateRoom() {
+            const statusEl = document.getElementById('mp-status');
+            if (typeof Peer === 'undefined') {
+                if (statusEl) statusEl.innerText = 'ERROR: NO SE PUDO CARGAR PEERJS (REVISA INTERNET)';
+                return;
+            }
+            const code = generateRoomCode();
+            mpRoomCode = code;
+            mpIsHost = true;
+            mpActive = true;
+            mpConns = {};
+            remotePlayers = {};
+            if (statusEl) statusEl.innerText = 'CREANDO SALA ' + code + '...';
+
+            mpPeer = new Peer('RADAL529-' + code);
+            mpPeer.on('open', () => {
+                try { navigator.clipboard.writeText(code); } catch(e) {}
+                level = 1;
+                mpSeed = Math.floor(Math.random() * 900000) + 10000;
+                mpStartGameplayUI();
+                loadLevel(mpSeed);
+                showMessage('SALA CREADA: ' + code + ' (COPIADO)');
+            });
+
+            mpPeer.on('connection', conn => {
+                conn.on('open', () => {
+                    mpConns[conn.peer] = conn;
+                    createRemotePlayerAvatar(conn.peer);
+                    conn.send({ type: 'init', level: level, seed: mpSeed, keysHeld: keysHeld });
+                    updateMpHud();
+                    showMessage('¡UN AMIGO SE UNIÓ A LA SALA!');
+                });
+                conn.on('data', data => handleMpMessage(conn.peer, data));
+                conn.on('close', () => {
+                    delete mpConns[conn.peer];
+                    removeRemotePlayerAvatar(conn.peer);
+                    updateMpHud();
+                    showMessage('UN JUGADOR SALIÓ DE LA SALA');
+                });
+            });
+
+            mpPeer.on('error', err => {
+                if (statusEl) statusEl.innerText = 'ERROR DE RED: ' + err.type;
+            });
+        }
+
+        function mpJoinRoom(rawCode) {
+            const statusEl = document.getElementById('mp-status');
+            const code = (rawCode || '').trim().toUpperCase();
+            if (code.length < 4) {
+                if (statusEl) statusEl.innerText = 'INGRESA UN CÓDIGO DE 6 LETRAS VÁLIDO';
+                return;
+            }
+            if (typeof Peer === 'undefined') {
+                if (statusEl) statusEl.innerText = 'ERROR: NO SE PUDO CARGAR PEERJS';
+                return;
+            }
+            mpRoomCode = code;
+            mpIsHost = false;
+            mpActive = true;
+            mpConns = {};
+            remotePlayers = {};
+            if (statusEl) statusEl.innerText = 'CONECTANDO A SALA ' + code + '...';
+
+            mpPeer = new Peer();
+            mpPeer.on('open', () => {
+                const conn = mpPeer.connect('RADAL529-' + code, { reliable: true });
+                conn.on('open', () => {
+                    mpConns[conn.peer] = conn;
+                    createRemotePlayerAvatar(conn.peer);
+                    mpStartGameplayUI();
+                });
+                conn.on('data', data => handleMpMessage(conn.peer, data));
+                conn.on('close', () => {
+                    delete mpConns[conn.peer];
+                    removeRemotePlayerAvatar(conn.peer);
+                    updateMpHud();
+                    showMessage('EL HOST CERRÓ LA SALA');
+                });
+                conn.on('error', err => {
+                    if (statusEl) statusEl.innerText = 'NO SE PUDO CONECTAR A ' + code;
+                });
+            });
+
+            mpPeer.on('error', err => {
+                if (statusEl) statusEl.innerText = 'SALA NO ENCONTRADA O ERROR: ' + err.type;
+            });
+        }
         let domStaminaBar, domStaminaContainer, domStaminaLabel, domBatteryBar, domBatteryContainer, domBatteryLabel, domBatteryCount, domDangerOverlay, domStaticNoise, domMessageArea;
         let mousePitch = 0;
         let matWall, matFloor, matCeiling, matWoodFrame, matWoodPanel, matTrashMat;
@@ -1205,6 +1522,9 @@
                                 m.userData.stunnedUntil = now + 3000; // 3 segundos de stun
                             }
                         });
+                        if (mpActive && !mpIsHost) {
+                            mpBroadcast({ type: 'flashStun', x: player.position.x, y: player.position.y, z: player.position.z });
+                        }
                     } 
                     // Opcional: Sonido de "Error" si intentas disparar en enfriamiento
                     else if (now - lastFlashTime <= 5000) { playSound('error'); } 
@@ -1254,6 +1574,24 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
                 document.getElementById('btn-back-levels').addEventListener('click', () => {
                     document.getElementById('levels-panel').style.display = 'none';
                     document.getElementById('menu-main-view').style.display = 'block';
+                });
+
+                // Listeners Multijugador (Crear Sala / Unirse con Código)
+                document.getElementById('btn-show-mp').addEventListener('click', () => {
+                    document.getElementById('menu-main-view').style.display = 'none';
+                    document.getElementById('mp-panel').style.display = 'flex';
+                    document.getElementById('mp-status').innerText = '';
+                });
+                document.getElementById('btn-back-mp').addEventListener('click', () => {
+                    document.getElementById('mp-panel').style.display = 'none';
+                    document.getElementById('menu-main-view').style.display = 'block';
+                });
+                document.getElementById('btn-mp-create').addEventListener('click', () => {
+                    mpCreateRoom();
+                });
+                document.getElementById('btn-mp-join').addEventListener('click', () => {
+                    const codeVal = document.getElementById('mp-code-input').value;
+                    mpJoinRoom(codeVal);
                 });
 
                 document.querySelectorAll('.test-lvl-btn').forEach(btn => {
@@ -1976,7 +2314,11 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
             }
         }
 
-        function loadLevel() {
+        function loadLevel(seed = null) {
+            const _origRandom = Math.random;
+            if (seed !== null && seed !== undefined) {
+                Math.random = createSeededRandom(seed);
+            }
             try {
                 // Limpieza de objetos previos
                 for(let i=scene.children.length-1; i>=0; i--) { 
@@ -2020,9 +2362,19 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
                     batBar.style.width = battery + '%';
                 }
                 // --------------------
+                Math.random = _origRandom;
+                // Re-adjuntar avatares de amigos conectados al nuevo nivel
+                if (mpActive) {
+                    for (const pid in remotePlayers) {
+                        if (remotePlayers[pid] && remotePlayers[pid].group) {
+                            scene.add(remotePlayers[pid].group);
+                        }
+                    }
+                    updateMpHud();
+                }
                 nextAmbienceTime = performance.now() + 20000 + (Math.random() * 30000);
 
-            } catch(e) { logError("Level Error: " + e.message); }
+            } catch(e) { Math.random = _origRandom; logError("Level Error: " + e.message); }
         }
 
                         // --- TENDIDO INDUSTRIAL DE CABLES Y LÁMPARAS DE PARED ---
@@ -3261,10 +3613,46 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
                     m.userData.limbs.torso.rotation.z = swayAmount;
                 }
 
+                // Si somos Cliente en Multijugador, interpolamos al monstruo desde el Host
+                if (mpActive && !mpIsHost) {
+                    if (m.userData.netTargetPos) {
+                        m.position.lerp(m.userData.netTargetPos, 0.25);
+                    }
+                    if (m.userData.netTargetRotY !== undefined) {
+                        const diffY = Math.atan2(Math.sin(m.userData.netTargetRotY - m.rotation.y), Math.cos(m.userData.netTargetRotY - m.rotation.y));
+                        m.rotation.y += diffY * 0.25;
+                    }
+                    m.rotation.x = 0; m.rotation.z = 0;
+                    if (distToPlayer < 2.2 && isGameActive) {
+                        isGameActive = false;
+                        playSound('scream');
+                        document.getElementById('game-over').classList.remove('hidden');
+                        document.getElementById('final-level').innerText = level;
+                        try { document.exitPointerLock(); } catch(e) {}
+                    }
+                    return;
+                }
+
+                // En Host Multijugador, el monstruo persigue al jugador vivo más cercano
+                let chaseTargetPos = player.position;
+                let chaseDist = distToPlayer;
+                if (mpActive && mpIsHost) {
+                    for (const pid in remotePlayers) {
+                        const rp = remotePlayers[pid];
+                        if (rp && rp.alive) {
+                            const rd = rp.group.position.distanceTo(m.position);
+                            if (rd < chaseDist) {
+                                chaseDist = rd;
+                                chaseTargetPos = rp.group.position;
+                            }
+                        }
+                    }
+                }
+
                 // C. Lógica de navegación
-                if (distToPlayer < 25) { 
+                if (chaseDist < 25) { 
                     if (!m.userData.lastPathCalc || nowTime - m.userData.lastPathCalc > 400) {
-                        m.userData.path = findPath(m.position, player.position);
+                        m.userData.path = findPath(m.position, chaseTargetPos);
                         m.userData.lastPathCalc = nowTime;
                     }
 
@@ -3391,6 +3779,42 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
             const dangerEl = domDangerOverlay || document.getElementById('danger-overlay');
             if(dangerEl) dangerEl.style.opacity = closest < 8 ? (8 - closest) / 8 : 0;
 
+            // --- SINCRONIZACIÓN MULTIJUGADOR EN TIEMPO REAL ---
+            if (mpActive) {
+                for (const pid in remotePlayers) {
+                    const rp = remotePlayers[pid];
+                    if (rp && rp.group) {
+                        rp.group.position.lerp(rp.targetPos, 0.22);
+                        const dyRot = Math.atan2(Math.sin(rp.targetRotY - rp.group.rotation.y), Math.cos(rp.targetRotY - rp.group.rotation.y));
+                        rp.group.rotation.y += dyRot * 0.22;
+                    }
+                }
+                if (nowTime - lastMpPlayerSend > 50) {
+                    lastMpPlayerSend = nowTime;
+                    mpBroadcast({
+                        type: 'player',
+                        x: player.position.x,
+                        y: player.position.y,
+                        z: player.position.z,
+                        rotY: player.rotation.y,
+                        flashOn: isFlashlightOn,
+                        hasFlash: hasFlashlight,
+                        isDead: !isGameActive
+                    });
+                }
+                if (mpIsHost && nowTime - lastMpMonsterSend > 66) {
+                    lastMpMonsterSend = nowTime;
+                    const mList = monsters.map(m => ({
+                        x: m.position.x,
+                        y: m.position.y,
+                        z: m.position.z,
+                        rotY: m.rotation.y,
+                        stunned: Boolean(m.userData.stunnedUntil && nowTime < m.userData.stunnedUntil)
+                    }));
+                    mpBroadcast({ type: 'monsters', list: mList });
+                }
+            }
+
             // --- INTERACCIÓN Y RECOLECCIÓN DE OBJETOS (Zero-Jank & Bucle Seguro Inverso) ---
             for (let i = objects.length - 1; i >= 0; i--) {
                 const o = objects[i];
@@ -3403,6 +3827,7 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
                     const slot = document.getElementById('slot-' + o.userData.color);
                     if(slot) { slot.classList.add('has-' + o.userData.color); slot.innerText = "OK"; }
                     showMessage("LLAVE " + o.userData.color.toUpperCase());
+                    if (mpActive) mpBroadcast({ type: 'key', color: o.userData.color });
                     collectObject(o, i);
                 }
                 else if(o.userData.type === 'battery' && d < 2.0) {
@@ -3449,6 +3874,11 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
                             showMessage("ABRIR PUERTA " + colorEsp + " [E]");
                             if(keys.e) {
                                 if(!isGameActive) return;
+                                if (mpActive) {
+                                    if (mpIsHost) mpHostAdvanceLevel();
+                                    else mpBroadcast({ type: 'requestNextLevel' });
+                                    return;
+                                }
                                 isGameActive = false;
                                 
                                 playSound('unlock');
