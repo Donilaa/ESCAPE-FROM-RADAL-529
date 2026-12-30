@@ -610,6 +610,10 @@
             <h1 style="font-family: 'Black Ops One'; color: #00e5ff; font-size: 46px; letter-spacing: 3px; text-shadow: 3px 3px 0 #000;">PARTIDA EN CURSO</h1>
             <p id="mp-spectate-msg" style="font-family: 'PixelFont'; color: #ffdd44; font-size: 12px; margin-top: 14px;">ESPERANDO A LA SIGUIENTE RONDA PARA ENTRAR...</p>
         </div>
+        <div id="mp-dead-spectate-bar" class="hidden" style="position: fixed; top: 22px; left: 50%; transform: translateX(-50%); background: rgba(0,0,0,0.72); border: 1px solid #cc0000; padding: 10px 22px; z-index: 15000; pointer-events: none; text-align: center;">
+            <div style="font-family: 'Black Ops One'; color: #ff3333; font-size: 20px; letter-spacing: 2px;">MODO ESPECTADOR — HAS CAÍDO</div>
+            <div id="mp-dead-spectate-sub" style="font-family: 'PixelFont'; color: #ddd; font-size: 9px; margin-top: 5px;">SIGUIENDO A COMPAÑERO · CLICK PARA CAMBIAR DE CÁMARA · REVIVES EN EL SIGUIENTE PISO</div>
+        </div>
 
     <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
@@ -782,6 +786,11 @@
                 loader.load(
                     `assets/models/${name}.glb`,
                     gltf => {
+                        if (name === 'door' && gltf.scene) {
+                            // door.glb contiene 2 puertas (Null_1 abierta y Null cerrada); dejamos SOLO la cerrada
+                            const openDup = gltf.scene.getObjectByName('Null_1');
+                            if (openDup && openDup.parent) openDup.parent.remove(openDup);
+                        }
                         glbCache[name] = { scene: gltf.scene, animations: gltf.animations || [] };
                         progressMap[name] = 1;
                         doneCount++;
@@ -809,6 +818,71 @@
         let mpIsHost = false;
         let mpMatchStarted = false;
         let mpSpectating = false;
+        let mpSpectateDead = false;
+        let mpSpectateTargetId = null;
+        let lastNextLevelReqTime = 0;
+
+        function getAliveRemotePlayerIds() {
+            const ids = [];
+            for (const pid in remotePlayers) {
+                const rp = remotePlayers[pid];
+                if (rp && rp.alive && !rp.spectating) ids.push(pid);
+            }
+            return ids;
+        }
+
+        function cycleSpectateTarget() {
+            const aliveIds = getAliveRemotePlayerIds();
+            if (aliveIds.length === 0) { mpSpectateTargetId = null; return null; }
+            const idx = aliveIds.indexOf(mpSpectateTargetId);
+            mpSpectateTargetId = aliveIds[(idx + 1) % aliveIds.length];
+            return mpSpectateTargetId;
+        }
+
+        function handleLocalPlayerDeath() {
+            if (!isGameActive) return;
+            isGameActive = false;
+            isFlashlightOn = false;
+            if (flashlight) flashlight.intensity = 0;
+            if (flashModel) flashModel.visible = false;
+            if (playerBodyGroup) playerBodyGroup.visible = false;
+            playSound('scream');
+            if (masterFilter && droneGain && audioCtx) {
+                masterFilter.frequency.setTargetAtTime(22000, audioCtx.currentTime, 0.15);
+                droneGain.gain.setTargetAtTime(0, audioCtx.currentTime, 0.15);
+            }
+            const dangerEl = domDangerOverlay || document.getElementById('danger-overlay');
+            if (dangerEl) dangerEl.style.opacity = 0;
+
+            if (mpActive) {
+                const aliveIds = getAliveRemotePlayerIds();
+                if (aliveIds.length > 0) {
+                    mpSpectating = true;
+                    mpSpectateDead = true;
+                    mpSpectateTargetId = aliveIds[0];
+                    isFirstPerson = false;
+                    const bar = document.getElementById('mp-dead-spectate-bar');
+                    if (bar) bar.classList.remove('hidden');
+                    showMessage('MODO ESPECTADOR — SIGUIENDO A COMPAÑERO');
+                    return;
+                }
+            }
+
+            mpSpectateDead = false;
+            mpSpectateTargetId = null;
+            const bar = document.getElementById('mp-dead-spectate-bar');
+            if (bar) bar.classList.add('hidden');
+            document.getElementById('game-over').classList.remove('hidden');
+            document.getElementById('final-level').innerText = level;
+            document.querySelectorAll('.hud-box, #stamina-container, #stamina-label').forEach(el => el.classList.remove('hidden'));
+            try { document.exitPointerLock(); } catch(e) {}
+        }
+
+        document.addEventListener('mousedown', (e) => {
+            if (mpActive && mpSpectating && mpSpectateDead && e.button === 0) {
+                cycleSpectateTarget();
+            }
+        });
         let mpActivePlayersCount = 1;
         let mpNewFlashlightsCount = 0;
         let mpPeer = null;
@@ -1008,9 +1082,11 @@
         }
 
         function buildAAASurvivorMesh(suitHex, visorHex) {
-            const glbPlayer = cloneNormalizedGLB('player', 1.82, 'ground');
+            // player.glb tiene el nodo Survivor escalado a 0.553 sobre su bbox bruto (78.2), por lo que 3.28 da exactamente ~1.82m reales
+            const glbPlayer = cloneNormalizedGLB('player', 3.28, 'ground');
             if (glbPlayer) {
                 glbPlayer.root.rotation.y = Math.PI;
+                glbPlayer.group.userData.handBone = glbPlayer.root.getObjectByName('HuesoMano_R_019') || glbPlayer.root.getObjectByName('ControladorMano_R') || null;
                 if (glbPlayer.animations && glbPlayer.animations.length > 0) {
                     const mixer = new THREE.AnimationMixer(glbPlayer.root);
                     const actions = {};
@@ -1192,17 +1268,23 @@
             const grp = buildAAASurvivorMesh(0x13384a, 0x00e5ff);
 
             const flashGrp = new THREE.Group();
-            flashGrp.position.set(0, -0.04, 0);
-            flashGrp.rotation.x = -Math.PI / 2;
-            const fBody = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.038, 0.26, 8), new THREE.MeshStandardMaterial({ color: 0x1c1c1c, metalness: 0.7 }));
+            const fBody = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.036, 0.26, 8), new THREE.MeshStandardMaterial({ color: 0x1c1c1c, metalness: 0.7 }));
             fBody.rotation.x = Math.PI / 2;
-            const spot = new THREE.SpotLight(0xfff4dd, 0, 18, Math.PI / 5, 0.55, 1.2);
-            spot.position.set(0, 0, -0.12);
-            spot.target.position.set(0, 0, -5);
-            flashGrp.add(fBody, spot, spot.target);
+            const fLens = new THREE.Mesh(new THREE.CircleGeometry(0.042, 10), new THREE.MeshBasicMaterial({ color: 0xfff8cc }));
+            fLens.position.set(0, 0, -0.135);
+            fLens.rotation.y = Math.PI;
+            fLens.visible = false;
+            const spot = new THREE.SpotLight(0xfff4dd, 0, 26, Math.PI / 4.2, 0.55, 1.2);
+            spot.position.set(0, 0.06, -0.15);
+            spot.target.position.set(0, 0.06, -8);
+            flashGrp.add(fBody, fLens, spot, spot.target);
             if (grp.userData.limbs && grp.userData.limbs.rightHand) {
+                flashGrp.position.set(0, -0.04, 0);
+                flashGrp.rotation.x = -Math.PI / 2;
                 grp.userData.limbs.rightHand.add(flashGrp);
             } else {
+                flashGrp.position.set(0.28, 1.15, -0.28);
+                flashGrp.rotation.set(0, 0, 0);
                 grp.add(flashGrp);
             }
             grp.position.set(WALL_SIZE, 0, WALL_SIZE);
@@ -1211,11 +1293,14 @@
             const rp = {
                 group: grp,
                 spotLight: spot,
+                lensMesh: fLens,
                 flashGroup: flashGrp,
                 targetPos: new THREE.Vector3(WALL_SIZE, 0, WALL_SIZE),
                 targetRotY: 0,
+                targetPitch: 0,
                 alive: true,
-                spectating: false
+                spectating: false,
+                wasDead: false
             };
             remotePlayers[peerId] = rp;
             return rp;
@@ -1290,9 +1375,14 @@
                 updateMpHud();
             }
             else if (data.type === 'startMatch') {
-                const wasSpectating = mpSpectating;
+                const wasLateJoiner = mpSpectating && !mpSpectateDead;
                 mpMatchStarted = true;
                 mpSpectating = false;
+                mpSpectateDead = false;
+                mpSpectateTargetId = null;
+                keys.e = false;
+                const deadBar = document.getElementById('mp-dead-spectate-bar');
+                if (deadBar) deadBar.classList.add('hidden');
                 level = data.level;
                 mpSeed = data.seed;
                 mpActivePlayersCount = data.activeCount || 2;
@@ -1300,7 +1390,7 @@
 
                 // En Nivel 1 o si eres un jugador nuevo que recién entra desde espera, empiezas SIN linterna.
                 // Si ya estabas jugando el piso anterior, conservas exactamente lo que lograste (si dejaste tu linterna atrás, sigues sin ella).
-                if (level === 1 || wasSpectating) {
+                if (level === 1 || wasLateJoiner) {
                     hasFlashlight = false;
                     isFlashlightOn = false;
                     battery = 100;
@@ -1326,12 +1416,16 @@
                 const rp = createRemotePlayerAvatar(senderId);
                 rp.targetPos.set(data.x, data.y, data.z);
                 rp.targetRotY = data.rotY;
+                rp.targetPitch = (data.pitch !== undefined) ? data.pitch : 0;
                 rp.alive = !data.isDead && !data.spectating;
                 rp.spectating = Boolean(data.spectating);
+                rp.wasDead = Boolean(data.isDead);
                 rp.group.visible = rp.alive;
                 rp.hasFlash = Boolean(data.hasFlash);
                 rp.flashGroup.visible = rp.hasFlash && rp.alive;
-                rp.spotLight.intensity = (data.hasFlash && data.flashOn && rp.alive) ? 6.0 : 0.0;
+                const rpFlashLit = Boolean(data.hasFlash && data.flashOn && rp.alive);
+                rp.spotLight.intensity = rpFlashLit ? 9.5 : 0.0;
+                if (rp.lensMesh) rp.lensMesh.visible = rpFlashLit;
                 if (mpIsHost) mpBroadcast({ ...data, from: senderId }, peerId);
             }
             else if (data.type === 'monsters' && !mpIsHost) {
@@ -1381,21 +1475,24 @@
                 });
             }
             else if (data.type === 'requestNextLevel' && mpIsHost) {
-                mpHostAdvanceLevel();
+                if (!mpAdvancingLevel && (data.fromLevel === undefined || data.fromLevel === level)) {
+                    mpHostAdvanceLevel();
+                }
             }
         }
 
         function mpHostAdvanceLevel() {
             if (!mpIsHost || mpAdvancingLevel) return;
             mpAdvancingLevel = true;
+            keys.e = false;
             playSound('unlock');
             showMessage('¡EQUIPO REUNIDO! ABRIENDO PUERTA...');
             document.getElementById('next-level').classList.remove('hidden');
 
             setTimeout(() => {
-                mpAdvancingLevel = false;
                 level++;
                 if (level > 5) {
+                    mpAdvancingLevel = false;
                     document.getElementById('next-level').classList.add('hidden');
                     const vicScreen = document.getElementById('victory-screen');
                     if (vicScreen) vicScreen.classList.remove('hidden');
@@ -1403,19 +1500,27 @@
                     isGameActive = false;
                     return;
                 }
-                // Contar cuántos jugadores NUEVOS estaban esperando para entrar en este piso
+                // Contar cuántos jugadores NUEVOS estaban esperando para entrar en este piso (no los muertos que reviven)
                 let lateJoiners = 0;
                 for (const pid in remotePlayers) {
-                    if (remotePlayers[pid] && remotePlayers[pid].spectating) {
-                        lateJoiners++;
+                    if (remotePlayers[pid]) {
+                        if (remotePlayers[pid].spectating && !remotePlayers[pid].wasDead) {
+                            lateJoiners++;
+                        }
                         remotePlayers[pid].spectating = false;
                         remotePlayers[pid].alive = true;
+                        remotePlayers[pid].wasDead = false;
                     }
                 }
                 mpNewFlashlightsCount = lateJoiners;
                 mpActivePlayersCount = 1 + Object.keys(mpConns).length;
                 mpSeed = Math.floor(Math.random() * 900000) + 10000;
                 mpSpectating = false;
+                mpSpectateDead = false;
+                mpSpectateTargetId = null;
+                keys.e = false;
+                const deadBar = document.getElementById('mp-dead-spectate-bar');
+                if (deadBar) deadBar.classList.add('hidden');
                 isGameActive = true;
                 isPaused = false;
                 document.getElementById('game-over').classList.add('hidden');
@@ -1428,6 +1533,7 @@
                     activeCount: mpActivePlayersCount,
                     newFlashlights: mpNewFlashlightsCount
                 });
+                setTimeout(() => { mpAdvancingLevel = false; }, 800);
             }, 1800);
         }
         let mpAdvancingLevel = false;
@@ -1444,6 +1550,10 @@
             if (mpPeer) { try { mpPeer.destroy(); } catch(e) {} mpPeer = null; }
             document.getElementById('mp-lobby-panel').style.display = 'none';
             document.getElementById('mp-spectate-overlay').classList.add('hidden');
+            const deadBar = document.getElementById('mp-dead-spectate-bar');
+            if (deadBar) deadBar.classList.add('hidden');
+            mpSpectateDead = false;
+            mpSpectateTargetId = null;
             document.getElementById('menu-main-view').style.display = 'flex';
             updateMpHud();
         }
@@ -3081,41 +3191,16 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
                 lente.position.set(-0.215, 0, 0);
                 glbFlash.group.add(lente);
 
-                // Haz de luz volumétrico proyectado sobre el suelo
-                const beamCone = new THREE.Mesh(
-                    new THREE.ConeGeometry(0.42, 1.5, 14, 1, true),
-                    new THREE.MeshBasicMaterial({
-                        color: 0xffe89a,
-                        transparent: true,
-                        opacity: 0.14,
-                        blending: THREE.AdditiveBlending,
-                        depthWrite: false,
-                        side: THREE.DoubleSide
-                    })
-                );
-                beamCone.rotation.z = -Math.PI / 2;
-                beamCone.position.set(-0.96, 0.02, 0);
-                glbFlash.group.add(beamCone);
-
                 if (withLight) {
-                    const luz = new THREE.PointLight(0xffe89a, 1.8, 4.5);
-                    luz.position.set(-0.55, 0.28, 0);
+                    // Luz real proyectada por la linterna sobre el suelo y paredes
+                    const spot = new THREE.SpotLight(0xfff0c2, 7.5, 11.5, Math.PI / 3.8, 0.58, 1.3);
+                    spot.position.set(-0.20, 0.10, 0);
+                    spot.target.position.set(-3.8, -0.05, 0);
+                    glbFlash.group.add(spot, spot.target);
+
+                    const luz = new THREE.PointLight(0xffe89a, 1.4, 3.5);
+                    luz.position.set(-0.25, 0.25, 0);
                     glbFlash.group.add(luz);
-                } else {
-                    // Halo en el suelo sin PointLight (0ms recompilación WebGL)
-                    const groundGlow = new THREE.Mesh(
-                        new THREE.CircleGeometry(0.55, 16),
-                        new THREE.MeshBasicMaterial({
-                            color: 0xffe888,
-                            transparent: true,
-                            opacity: 0.22,
-                            blending: THREE.AdditiveBlending,
-                            depthWrite: false
-                        })
-                    );
-                    groundGlow.rotation.x = -Math.PI / 2;
-                    groundGlow.position.set(-0.65, -0.05, 0);
-                    glbFlash.group.add(groundGlow);
                 }
                 return glbFlash.group;
             }
@@ -3882,7 +3967,23 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
             const glbMon = cloneNormalizedGLB('monster', 2.35, 'ground');
             if (glbMon) {
                 const grp = glbMon.group;
-                const monsterLight = new THREE.PointLight(0xff0000, 1.5, 6.5);
+                // Oscurecer texturas del monstruo una sola vez para que se mimetice con la oscuridad del búnker
+                glbMon.root.traverse(c => {
+                    if (c.isMesh && c.material) {
+                        const mats = Array.isArray(c.material) ? c.material : [c.material];
+                        mats.forEach(mat => {
+                            if (!mat.userData || !mat.userData._radalDarkened) {
+                                if (mat.color) mat.color.multiplyScalar(0.32);
+                                if (mat.emissive && mat.emissive.getHex() !== 0) mat.emissive.multiplyScalar(0.45);
+                                if (mat.roughness !== undefined) mat.roughness = Math.max(mat.roughness, 0.78);
+                                mat.userData = mat.userData || {};
+                                mat.userData._radalDarkened = true;
+                                mat.needsUpdate = true;
+                            }
+                        });
+                    }
+                });
+                const monsterLight = new THREE.PointLight(0xff0000, 0.85, 5.5);
                 monsterLight.position.set(0, 1.6, 0.35);
                 grp.add(monsterLight);
 
@@ -4703,6 +4804,14 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
                         const pitchVal = playerPivot ? playerPivot.rotation.x : 0;
                         playerBodyGroup.userData.limbs.armR.rotation.x += pitchVal * 0.85;
                     }
+                    // Anclar la linterna a la posición real de la mano derecha (HuesoMano_R_019) en player.glb
+                    if (!isFirstPerson && flashModel && playerBodyGroup.userData.handBone && flashModel.parent === playerBodyGroup) {
+                        if (!window._tmpHandVec) window._tmpHandVec = new THREE.Vector3();
+                        playerBodyGroup.userData.handBone.getWorldPosition(window._tmpHandVec);
+                        playerBodyGroup.worldToLocal(window._tmpHandVec);
+                        flashModel.position.copy(window._tmpHandVec);
+                        flashModel.rotation.set(playerPivot ? playerPivot.rotation.x : 0, 0, 0);
+                    }
                 } else {
                     // Animación procedural orgánica para player.glb estático (paso, balanceo de hombros e inclinación al correr)
                     if (isMoving && localCanControl) {
@@ -5037,27 +5146,23 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
                         m.rotation.y += diffY * 0.25;
                     }
                     m.rotation.x = 0; m.rotation.z = 0;
-                    if (distToPlayer < 2.2 && isGameActive) {
-                        isGameActive = false;
-                        playSound('scream');
-                        if (masterFilter && droneGain && audioCtx) {
-                            masterFilter.frequency.setTargetAtTime(22000, audioCtx.currentTime, 0.15);
-                            droneGain.gain.setTargetAtTime(0, audioCtx.currentTime, 0.15);
-                        }
-                        document.getElementById('game-over').classList.remove('hidden');
-                        document.getElementById('final-level').innerText = level;
-                        try { document.exitPointerLock(); } catch(e) {}
+                    if (distToPlayer < 2.2 && isGameActive && !mpSpectating) {
+                        handleLocalPlayerDeath();
                     }
                     return;
                 }
 
-                // En Host Multijugador, el monstruo persigue al jugador vivo más cercano
-                let chaseTargetPos = player.position;
-                let chaseDist = distToPlayer;
+                // En Host Multijugador (o solo), el monstruo persigue EXCLUSIVAMENTE al jugador VIVO más cercano
+                let chaseTargetPos = null;
+                let chaseDist = Infinity;
+                if (isGameActive && !mpSpectating) {
+                    chaseTargetPos = player.position;
+                    chaseDist = distToPlayer;
+                }
                 if (mpActive && mpIsHost) {
                     for (const pid in remotePlayers) {
                         const rp = remotePlayers[pid];
-                        if (rp && rp.alive) {
+                        if (rp && rp.alive && !rp.spectating) {
                             const rd = rp.group.position.distanceTo(m.position);
                             if (rd < chaseDist) {
                                 chaseDist = rd;
@@ -5068,7 +5173,7 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
                 }
 
                 // C. Lógica de navegación
-                if (chaseDist < 25) { 
+                if (chaseTargetPos && chaseDist < 25) { 
                     if (!m.userData.lastPathCalc || nowTime - m.userData.lastPathCalc > 400) {
                         m.userData.path = findPath(m.position, chaseTargetPos);
                         m.userData.lastPathCalc = nowTime;
@@ -5096,9 +5201,9 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
 
                     if (!targetWorldPos) {
                         const monsterFloor = m.userData.floor || 0;
-                        const playerFloor = (player.position.y >= FLOOR_HEIGHT * 0.5 && numFloors > 1) ? 1 : 0;
-                        if (monsterFloor === playerFloor && hasDirectLineOfSight(m.position, player.position, monsterFloor)) {
-                            targetWorldPos = player.position.clone();
+                        const targetFloor = (chaseTargetPos.y >= FLOOR_HEIGHT * 0.5 && numFloors > 1) ? 1 : 0;
+                        if (monsterFloor === targetFloor && hasDirectLineOfSight(m.position, chaseTargetPos, monsterFloor)) {
+                            targetWorldPos = chaseTargetPos.clone();
                         } else {
                             const curCellX = Math.round(m.position.x / WALL_SIZE);
                             const curCellZ = Math.round(m.position.z / WALL_SIZE);
@@ -5137,7 +5242,7 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
                     m.rotation.x = 0;
                     m.rotation.z = 0;
 
-                    if (distToPlayer > 1.2 && finalMoveDir.lengthSq() > 0.001) {
+                    if (chaseDist > 1.2 && finalMoveDir.lengthSq() > 0.001) {
                         const moveDist = 5.8 * dt;
                         const moveDelta = finalMoveDir.clone().multiplyScalar(moveDist);
 
@@ -5154,19 +5259,9 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
                         }
                     }
 
-                    // Condición de muerte
-                    if (distToPlayer < 2.5) {
-                        if(!isGameActive) return;
-                        isGameActive = false;
-                        playSound('scream');
-                        if (masterFilter && droneGain && audioCtx) {
-                            masterFilter.frequency.setTargetAtTime(22000, audioCtx.currentTime, 0.15);
-                            droneGain.gain.setTargetAtTime(0, audioCtx.currentTime, 0.15);
-                        }
-                        document.getElementById('game-over').classList.remove('hidden');
-                        document.getElementById('final-level').innerText = level;
-                        document.querySelectorAll('.hud-box, #stamina-container, #stamina-label').forEach(el => el.classList.remove('hidden'));
-                        try { document.exitPointerLock(); } catch(e) {}
+                    // Condición de muerte (solo si el jugador local está vivo y no espectando)
+                    if (isGameActive && !mpSpectating && distToPlayer < 2.5) {
+                        handleLocalPlayerDeath();
                     }
                 }
             });
@@ -5204,6 +5299,7 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
 
             // --- SINCRONIZACIÓN MULTIJUGADOR EN TIEMPO REAL ---
             if (mpActive) {
+                if (!window._tmpHandVec) window._tmpHandVec = new THREE.Vector3();
                 for (const pid in remotePlayers) {
                     const rp = remotePlayers[pid];
                     if (rp && rp.group) {
@@ -5212,8 +5308,39 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
                         const dyRot = Math.atan2(Math.sin(rp.targetRotY - rp.group.rotation.y), Math.cos(rp.targetRotY - rp.group.rotation.y));
                         rp.group.rotation.y += dyRot * 0.22;
                         animateSurvivorLimbs(rp.group, moveStep > 0.02, moveStep > 0.18, Boolean(rp.hasFlash), dt);
+                        if (rp.group.userData && rp.group.userData.handBone && rp.flashGroup && rp.flashGroup.parent === rp.group) {
+                            rp.group.userData.handBone.getWorldPosition(window._tmpHandVec);
+                            rp.group.worldToLocal(window._tmpHandVec);
+                            rp.flashGroup.position.copy(window._tmpHandVec);
+                            rp.flashGroup.rotation.x = THREE.MathUtils.lerp(rp.flashGroup.rotation.x, rp.targetPitch || 0, 0.25);
+                        }
                     }
                 }
+
+                // Cámara de MODO ESPECTADOR cuando el jugador murió pero hay compañeros vivos
+                if (mpSpectating && mpSpectateDead) {
+                    let targetRp = mpSpectateTargetId ? remotePlayers[mpSpectateTargetId] : null;
+                    if (!targetRp || !targetRp.alive || targetRp.spectating) {
+                        const nextId = cycleSpectateTarget();
+                        targetRp = nextId ? remotePlayers[nextId] : null;
+                    }
+                    if (targetRp && targetRp.alive && !targetRp.spectating) {
+                        player.position.lerp(targetRp.group.position, 0.18);
+                        const dSpecRot = Math.atan2(Math.sin(targetRp.group.rotation.y - player.rotation.y), Math.cos(targetRp.group.rotation.y - player.rotation.y));
+                        player.rotation.y += dSpecRot * 0.16;
+                        if (playerPivot) playerPivot.rotation.x = THREE.MathUtils.lerp(playerPivot.rotation.x, -0.15, 0.1);
+                    } else {
+                        // Todos los jugadores murieron -> Game Over global
+                        mpSpectateDead = false;
+                        mpSpectateTargetId = null;
+                        const deadBar = document.getElementById('mp-dead-spectate-bar');
+                        if (deadBar) deadBar.classList.add('hidden');
+                        document.getElementById('game-over').classList.remove('hidden');
+                        document.getElementById('final-level').innerText = level;
+                        try { document.exitPointerLock(); } catch(e) {}
+                    }
+                }
+
                 if (nowTime - lastMpPlayerSend > 50) {
                     lastMpPlayerSend = nowTime;
                     mpBroadcast({
@@ -5222,6 +5349,7 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
                         y: player.position.y,
                         z: player.position.z,
                         rotY: player.rotation.y,
+                        pitch: playerPivot ? playerPivot.rotation.x : 0,
                         flashOn: isFlashlightOn,
                         hasFlash: hasFlashlight,
                         isDead: !isGameActive,
@@ -5337,8 +5465,12 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
                                         }
                                         return;
                                     }
+                                    keys.e = false;
                                     if (mpIsHost) mpHostAdvanceLevel();
-                                    else mpBroadcast({ type: 'requestNextLevel' });
+                                    else if (Date.now() - lastNextLevelReqTime > 2000) {
+                                        lastNextLevelReqTime = Date.now();
+                                        mpBroadcast({ type: 'requestNextLevel', fromLevel: level });
+                                    }
                                     return;
                                 }
                                 isGameActive = false;
