@@ -517,6 +517,8 @@
                 <div class="control-row"><span>LINTERNA</span> <span style="color:#fff">F</span></div>
                 <div class="control-row"><span>DEFENSA (FLASH)</span> <span style="color:#fff">CLICK DERECHO</span></div>
                 <div class="control-row"><span>RECARGAR PILA</span> <span style="color:#fff">R</span></div>
+                <div class="control-row"><span>SOLTAR LINTERNA</span> <span style="color:#00e5ff">G</span></div>
+                <div class="control-row"><span>SOLTAR PILA</span> <span style="color:#00ff88">B</span></div>
                 <div class="control-row"><span>CAMBIAR CÁMARA</span> <span style="color:#fff">V</span></div>
             </div>
 
@@ -934,6 +936,10 @@
                         break;
                     }
                 }
+                if (mpIsHost) mpBroadcast(data, peerId);
+            }
+            else if (data.type === 'spawnDrop') {
+                spawnDroppedItem(data.kind, data.x, data.y, data.z, data.netId, data.savedBattery, false);
                 if (mpIsHost) mpBroadcast(data, peerId);
             }
             else if (data.type === 'key') {
@@ -1620,6 +1626,8 @@
                     if(e.key === 'Shift') keys.shift = true;
 
                     // 3. Acciones
+                    if (k === 'g') { dropFlashlight(); }
+                    if (k === 'b') { dropBattery(); }
                     if(k === 'r' && isGameActive && hasFlashlight) {
                         if(batteryCount > 0) {
                             if(battery >= 100) {
@@ -2092,6 +2100,87 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
             grp.add(cyl); grp.add(new THREE.PointLight(0x00ff00, 1, 3));
             grp.position.set(x*WALL_SIZE, 0.5 + floorIdx * FLOOR_HEIGHT, z*WALL_SIZE); grp.userData = { type: 'battery' };
             scene.add(grp); objects.push(grp);
+        }
+
+        function spawnDroppedItem(kind, wx, wy, wz, netId, savedBattery, isLocalDrop) {
+            const unlockTime = isLocalDrop ? (performance.now() + 1200) : 0;
+            if (kind === 'flashlight') {
+                const itemFlash = crearModeloLinternaSuelo();
+                itemFlash.position.set(wx, wy, wz);
+                itemFlash.onBeforeRender = function() { this.rotation.y += 0.02; };
+                itemFlash.userData = {
+                    type: 'item_flashlight',
+                    netId: netId,
+                    savedBattery: savedBattery,
+                    pickupUnlockTime: unlockTime
+                };
+                scene.add(itemFlash);
+                objects.push(itemFlash);
+            } else if (kind === 'battery') {
+                const grp = new THREE.Group();
+                const mat = new THREE.MeshStandardMaterial({color: 0x00ff00, metalness: 0.8, roughness: 0.2});
+                const cyl = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.4, 12), mat); cyl.position.y = 0.2;
+                grp.add(cyl); grp.add(new THREE.PointLight(0x00ff00, 1, 3));
+                grp.position.set(wx, wy, wz);
+                grp.userData = {
+                    type: 'battery',
+                    netId: netId,
+                    pickupUnlockTime: unlockTime
+                };
+                scene.add(grp);
+                objects.push(grp);
+            }
+        }
+
+        function getSafeDropPos() {
+            const fwd = new THREE.Vector3(0, 0, -1).applyEuler(new THREE.Euler(0, player.rotation.y, 0));
+            const testX = player.position.x + fwd.x * 1.1;
+            const testZ = player.position.z + fwd.z * 1.1;
+            if (!checkDetailedCollision({ x: testX, y: player.position.y, z: testZ })) {
+                return { x: testX, y: player.position.y, z: testZ };
+            }
+            return { x: player.position.x, y: player.position.y, z: player.position.z };
+        }
+
+        function dropFlashlight() {
+            if (!isGameActive || isPaused || mpSpectating || !hasFlashlight) return;
+            const pos = getSafeDropPos();
+            const netId = 'drop_fl_' + Date.now() + '_' + Math.floor(Math.random() * 9999);
+            const savedBat = battery;
+
+            hasFlashlight = false;
+            isFlashlightOn = false;
+            if (flashlight) flashlight.intensity = 0;
+            if (flashModel) {
+                flashModel.traverse(child => { if (child.isMesh) child.visible = false; });
+            }
+            const batLbl = domBatteryLabel || document.getElementById('battery-label');
+            const batCnt = domBatteryContainer || document.getElementById('battery-container');
+            if (batLbl) batLbl.classList.add('hidden');
+            if (batCnt) batCnt.classList.add('hidden');
+
+            spawnDroppedItem('flashlight', pos.x, pos.y + 0.2, pos.z, netId, savedBat, true);
+            if (mpActive) {
+                mpBroadcast({ type: 'spawnDrop', kind: 'flashlight', netId, x: pos.x, y: pos.y + 0.2, z: pos.z, savedBattery: savedBat });
+            }
+            playSound('click');
+            showMessage('LINTERNA SOLTADA [G]');
+        }
+
+        function dropBattery() {
+            if (!isGameActive || isPaused || mpSpectating || batteryCount <= 0) return;
+            batteryCount--;
+            const batCounter = domBatteryCount || document.getElementById('battery-count');
+            if (batCounter) batCounter.innerText = `[${batteryCount}]`;
+
+            const pos = getSafeDropPos();
+            const netId = 'drop_bat_' + Date.now() + '_' + Math.floor(Math.random() * 9999);
+            spawnDroppedItem('battery', pos.x, pos.y + 0.45, pos.z, netId, undefined, true);
+            if (mpActive) {
+                mpBroadcast({ type: 'spawnDrop', kind: 'battery', netId, x: pos.x, y: pos.y + 0.45, z: pos.z });
+            }
+            playSound('click');
+            showMessage('PILA SOLTADA [B]');
         }
 
         // Función auxiliar para obtener colores "Terror" (Menos saturados)
@@ -4042,6 +4131,7 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
             for (let i = objects.length - 1; i >= 0; i--) {
                 const o = objects[i];
                 if (!o || o.userData.collected) continue;
+                if (o.userData.pickupUnlockTime && performance.now() < o.userData.pickupUnlockTime) continue;
                 const d = player.position.distanceTo(o.position);
 
                 if(o.userData.type === 'key' && d < 2.0) {
@@ -4067,7 +4157,7 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
                     if (hasFlashlight) continue;
                     playSound('item');
                     hasFlashlight = true; 
-                    battery = 30 + (Math.random() * 70);
+                    battery = (o.userData.savedBattery !== undefined) ? o.userData.savedBattery : (30 + (Math.random() * 70));
                     
                     const batBar = domBatteryBar || document.getElementById('battery-bar');
                     if(batBar) {
