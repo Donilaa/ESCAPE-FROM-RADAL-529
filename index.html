@@ -558,7 +558,25 @@
             <button class="pause-btn" id="btn-back-mp" style="margin-top: 18px; text-align: center;">VOLVER</button>
         </div>
 
-        <div class="version-tag">V1.5 CO-OP</div>
+        <div id="mp-lobby-panel" style="display: none; flex-direction: column; align-items: center; max-width: 540px; width: 90%;">
+            <h2 style="font-family: 'Black Ops One'; color: #00ff88; font-size: 36px; margin-bottom: 12px; text-shadow: 2px 2px 0 #000;">
+                SALA DE ESPERA
+            </h2>
+            <div style="background: rgba(0,0,0,0.9); padding: 24px; border: 2px solid #00ff88; width: 100%; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; gap: 14px;">
+                <div style="font-family: 'PixelFont'; font-size: 11px; color: #aaa;">CÓDIGO DE SALA:</div>
+                <div id="lobby-code-display" style="font-family: 'Black Ops One'; font-size: 52px; color: #00e5ff; letter-spacing: 8px; text-shadow: 3px 3px 0 #000;">------</div>
+                <button class="pause-btn" id="btn-lobby-copy" style="width: 80%; text-align: center; font-size: 15px; padding: 6px; color: #00e5ff; border-left-color: #00e5ff;">COPIAR CÓDIGO</button>
+                <div style="width: 100%; border-top: 1px dashed #333; padding-top: 12px;">
+                    <div id="lobby-players-count" style="font-family: 'PixelFont'; font-size: 11px; color: #00ff88; margin-bottom: 8px;">JUGADORES CONECTADOS: 1</div>
+                    <div id="lobby-players-list" style="font-family: 'PixelFont'; font-size: 10px; color: #ddd; line-height: 2; text-align: left; padding: 8px; background: rgba(255,255,255,0.04); border: 1px solid #222;"></div>
+                </div>
+                <button class="pause-btn" id="btn-lobby-start" style="width: 100%; text-align: center; color: #00ff88; border-left-color: #00ff88; font-size: 24px; display: none;">INICIAR PARTIDA</button>
+                <div id="lobby-wait-msg" style="font-family: 'PixelFont'; font-size: 10px; color: #ffdd44; display: none; text-align: center;">ESPERANDO A QUE EL HOST INICIE...</div>
+            </div>
+            <button class="pause-btn" id="btn-lobby-leave" style="margin-top: 16px; text-align: center; color: #ff5555; border-left-color: #ff5555;">SALIR DE LA SALA</button>
+        </div>
+
+        <div class="version-tag">V1.6 CO-OP LOBBY</div>
     </div>
 
     <div id="game-over" class="hidden">
@@ -577,6 +595,10 @@
         <div id="next-level" class="screen hidden">
             <h1 style="color:#0f0">PUERTA ABIERTA</h1>
             <p>Descendiendo...</p>
+        </div>
+        <div id="mp-spectate-overlay" class="screen hidden" style="background: rgba(0,0,0,0.78); z-index: 15000;">
+            <h1 style="font-family: 'Black Ops One'; color: #00e5ff; font-size: 46px; letter-spacing: 3px; text-shadow: 3px 3px 0 #000;">PARTIDA EN CURSO</h1>
+            <p id="mp-spectate-msg" style="font-family: 'PixelFont'; color: #ffdd44; font-size: 12px; margin-top: 14px;">ESPERANDO A LA SIGUIENTE RONDA PARA ENTRAR...</p>
         </div>
 
     <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
@@ -643,14 +665,17 @@
 
         let mazeGrid = []; let monsters = []; let objects = []; let collidables = [];
 
-        // --- SISTEMA MULTIJUGADOR P2P GRATUITO (PeerJS WebRTC) ---
+        // --- SISTEMA MULTIJUGADOR P2P GRATUITO CON LOBBY (PeerJS WebRTC) ---
         let mpActive = false;
         let mpIsHost = false;
+        let mpMatchStarted = false;
+        let mpSpectating = false;
+        let mpActivePlayersCount = 1;
         let mpPeer = null;
         let mpRoomCode = '';
         let mpSeed = 0;
         let mpConns = {}; // peerId -> DataConnection
-        let remotePlayers = {}; // peerId -> { group, spotLight, flashGroup, targetPos, targetRotY, alive }
+        let remotePlayers = {}; // peerId -> { group, spotLight, flashGroup, targetPos, targetRotY, alive, spectating }
         let lastMpPlayerSend = 0;
         let lastMpMonsterSend = 0;
 
@@ -678,6 +703,54 @@
             const count = 1 + Object.keys(mpConns).length;
             el.classList.remove('hidden');
             el.innerText = `SALA: ${mpRoomCode} | JUGADORES: ${count}`;
+        }
+
+        function updateLobbyUI(peerListOverride = null) {
+            const codeEl = document.getElementById('lobby-code-display');
+            const countEl = document.getElementById('lobby-players-count');
+            const listEl = document.getElementById('lobby-players-list');
+            const startBtn = document.getElementById('btn-lobby-start');
+            const waitMsg = document.getElementById('lobby-wait-msg');
+
+            if (codeEl) codeEl.innerText = mpRoomCode || '------';
+            const total = peerListOverride ? peerListOverride.length : (1 + Object.keys(mpConns).length);
+            if (countEl) countEl.innerText = `JUGADORES EN SALA: ${total}`;
+
+            if (listEl) {
+                if (peerListOverride) {
+                    listEl.innerHTML = peerListOverride.map((name, idx) => `<div>${idx + 1}. ${name}</div>`).join('');
+                } else {
+                    let rows = [`<div style="color:#00ff88">1. TÚ ${mpIsHost ? '(HOST)' : '(CONECTADO)'}</div>`];
+                    let idx = 2;
+                    for (const pid in mpConns) {
+                        rows.push(`<div>${idx}. SOBREVIVIENTE #${idx}</div>`);
+                        idx++;
+                    }
+                    listEl.innerHTML = rows.join('');
+                }
+            }
+
+            if (startBtn) startBtn.style.display = mpIsHost ? 'block' : 'none';
+            if (waitMsg) waitMsg.style.display = mpIsHost ? 'none' : 'block';
+        }
+
+        function showLobbyScreen() {
+            document.getElementById('menu-main-view').style.display = 'none';
+            document.getElementById('mp-panel').style.display = 'none';
+            document.getElementById('mp-lobby-panel').style.display = 'flex';
+            updateLobbyUI();
+        }
+
+        function mpBroadcastLobbyState() {
+            if (!mpIsHost) return;
+            const names = ['HOST (SALA ' + mpRoomCode + ')'];
+            let idx = 2;
+            for (const pid in mpConns) {
+                names.push('SOBREVIVIENTE #' + idx);
+                idx++;
+            }
+            mpBroadcast({ type: 'lobbyUpdate', players: names });
+            updateLobbyUI();
         }
 
         function mpBroadcast(data, excludePeerId = null) {
@@ -724,7 +797,8 @@
                 flashGroup: flashGrp,
                 targetPos: new THREE.Vector3(WALL_SIZE, 0, WALL_SIZE),
                 targetRotY: 0,
-                alive: true
+                alive: true,
+                spectating: false
             };
             remotePlayers[peerId] = rp;
             return rp;
@@ -738,43 +812,102 @@
             }
         }
 
+        function mpStartGameplayUI() {
+            stopMenuMusic();
+            document.getElementById('main-menu-layer').style.display = 'none';
+            document.getElementById('mp-spectate-overlay').classList.add('hidden');
+            document.querySelectorAll('#stamina-container, #stamina-label, .hud-label:not(#battery-label)').forEach(el => el.classList.remove('hidden'));
+            document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.classList.remove('hidden'));
+            try { document.body.requestPointerLock(); } catch(e) {}
+            if (!audioCtx) { audioCtx = new (window.AudioContext || window.webkitAudioContext)(); }
+            else if (audioCtx.state === 'suspended') { audioCtx.resume(); }
+            setupAudioSystem();
+            lastTime = performance.now();
+            updateMpHud();
+        }
+
+        function mpHostStartMatchFromLobby() {
+            if (!mpIsHost) return;
+            mpMatchStarted = true;
+            mpSpectating = false;
+            level = 1;
+            hasFlashlight = false;
+            isFlashlightOn = false;
+            battery = 100;
+            batteryCount = 0;
+            mpActivePlayersCount = 1 + Object.keys(mpConns).length;
+            mpSeed = Math.floor(Math.random() * 900000) + 10000;
+
+            mpStartGameplayUI();
+            isGameActive = true;
+            isPaused = false;
+            loadLevel(mpSeed);
+
+            mpBroadcast({
+                type: 'startMatch',
+                level: level,
+                seed: mpSeed,
+                activeCount: mpActivePlayersCount
+            });
+            showMessage(`MISIÓN INICIADA (${mpActivePlayersCount} JUGADORES)`);
+        }
+
         function handleMpMessage(peerId, data) {
             if (!data || !data.type) return;
 
-            if (data.type === 'init') {
-                // Cliente recibe estado exacto del laberinto del Host
+            if (data.type === 'lobbyUpdate' && !mpIsHost && !mpMatchStarted) {
+                updateLobbyUI(data.players);
+            }
+            else if (data.type === 'waitNextRound' && !mpIsHost) {
+                mpMatchStarted = true;
+                mpSpectating = true;
+                isGameActive = false;
+                stopMenuMusic();
+                document.getElementById('main-menu-layer').style.display = 'none';
+                const spOv = document.getElementById('mp-spectate-overlay');
+                const spMsg = document.getElementById('mp-spectate-msg');
+                if (spOv) spOv.classList.remove('hidden');
+                if (spMsg) spMsg.innerText = `NIVEL ${data.level} EN CURSO — ENTRARÁS AUTOMÁTICAMENTE EN LA SIGUIENTE RONDA...`;
+                updateMpHud();
+            }
+            else if (data.type === 'startMatch') {
+                mpMatchStarted = true;
+                mpSpectating = false;
                 level = data.level;
                 mpSeed = data.seed;
+                mpActivePlayersCount = data.activeCount || 2;
                 if (level >= 2) {
                     hasFlashlight = true;
                     isFlashlightOn = true;
                     battery = 100;
                     if (batteryCount < 1) batteryCount = 2;
+                } else {
+                    hasFlashlight = false;
+                    isFlashlightOn = false;
+                    battery = 100;
+                    batteryCount = 0;
+                    document.getElementById('battery-label').classList.add('hidden');
+                    document.getElementById('battery-container').classList.add('hidden');
                 }
-                loadLevel(mpSeed);
-                if (data.keysHeld) {
-                    for (const k of ['red', 'blue', 'green']) {
-                        if (data.keysHeld[k]) {
-                            keysHeld[k] = true;
-                            const slot = document.getElementById('slot-' + k);
-                            if (slot) { slot.classList.add('has-' + k); slot.innerText = 'OK'; }
-                        }
-                    }
-                }
+                document.getElementById('game-over').classList.add('hidden');
                 document.getElementById('next-level').classList.add('hidden');
+                mpStartGameplayUI();
                 isGameActive = true;
-                updateMpHud();
-                showMessage(`CONECTADO A SALA ${mpRoomCode} (NIVEL ${level})`);
+                isPaused = false;
+                loadLevel(mpSeed);
+                showMessage(`NIVEL ${level} INICIADO (${mpActivePlayersCount} JUGADORES)`);
             }
             else if (data.type === 'player') {
-                const rp = createRemotePlayerAvatar(peerId);
+                const senderId = data.from || peerId;
+                if (mpPeer && senderId === mpPeer.id) return;
+                const rp = createRemotePlayerAvatar(senderId);
                 rp.targetPos.set(data.x, data.y, data.z);
                 rp.targetRotY = data.rotY;
-                rp.alive = !data.isDead;
-                rp.group.visible = !data.isDead;
-                rp.spotLight.intensity = (data.hasFlash && data.flashOn && !data.isDead) ? 6.0 : 0.0;
-                // Si somos Host, reenviar a otros clientes (soporta 3-4 jugadores)
-                if (mpIsHost) mpBroadcast({ ...data, from: peerId }, peerId);
+                rp.alive = !data.isDead && !data.spectating;
+                rp.spectating = Boolean(data.spectating);
+                rp.group.visible = rp.alive;
+                rp.spotLight.intensity = (data.hasFlash && data.flashOn && rp.alive) ? 6.0 : 0.0;
+                if (mpIsHost) mpBroadcast({ ...data, from: senderId }, peerId);
             }
             else if (data.type === 'monsters' && !mpIsHost) {
                 const list = data.list || [];
@@ -786,6 +919,16 @@
                     if (md.stunned) m.userData.stunnedUntil = performance.now() + 300;
                 }
             }
+            else if (data.type === 'collectItem') {
+                // Desaparición física sincronizada de linternas, pilas y objetos
+                for (let i = objects.length - 1; i >= 0; i--) {
+                    if (objects[i] && !objects[i].userData.collected && objects[i].userData.netId === data.netId) {
+                        collectObject(objects[i], i);
+                        break;
+                    }
+                }
+                if (mpIsHost) mpBroadcast(data, peerId);
+            }
             else if (data.type === 'key') {
                 if (!keysHeld[data.color]) {
                     keysHeld[data.color] = true;
@@ -793,7 +936,6 @@
                     const slot = document.getElementById('slot-' + data.color);
                     if (slot) { slot.classList.add('has-' + data.color); slot.innerText = 'OK'; }
                     showMessage('COMPAÑERO RECOGIÓ LLAVE ' + data.color.toUpperCase());
-                    // Ocultar llave en el mapa local
                     for (let i = objects.length - 1; i >= 0; i--) {
                         if (objects[i] && objects[i].userData.type === 'key' && objects[i].userData.color === data.color) {
                             collectObject(objects[i], i);
@@ -815,40 +957,55 @@
         }
 
         function mpHostAdvanceLevel() {
-            if (!mpIsHost || !isGameActive) return;
-            isGameActive = false;
+            if (!mpIsHost || mpAdvancingLevel) return;
+            mpAdvancingLevel = true;
             playSound('unlock');
-            showMessage('ABRIENDO PUERTA (EQUIPO)...');
+            showMessage('¡EQUIPO REUNIDO! ABRIENDO PUERTA...');
             document.getElementById('next-level').classList.remove('hidden');
 
             setTimeout(() => {
+                mpAdvancingLevel = false;
                 level++;
                 if (level > 5) {
                     document.getElementById('next-level').classList.add('hidden');
                     const vicScreen = document.getElementById('victory-screen');
                     if (vicScreen) vicScreen.classList.remove('hidden');
                     try { document.exitPointerLock(); } catch(e) {}
+                    isGameActive = false;
                     return;
                 }
+                // Todos los jugadores conectados (incluso quienes esperaban o murieron) entran al nuevo piso
+                mpActivePlayersCount = 1 + Object.keys(mpConns).length;
                 mpSeed = Math.floor(Math.random() * 900000) + 10000;
+                mpSpectating = false;
+                isGameActive = true;
+                isPaused = false;
+                document.getElementById('game-over').classList.add('hidden');
                 loadLevel(mpSeed);
                 document.getElementById('next-level').classList.add('hidden');
-                isGameActive = true;
-                mpBroadcast({ type: 'init', level: level, seed: mpSeed, keysHeld: keysHeld });
+                mpBroadcast({
+                    type: 'startMatch',
+                    level: level,
+                    seed: mpSeed,
+                    activeCount: mpActivePlayersCount
+                });
             }, 1800);
         }
+        let mpAdvancingLevel = false;
 
-        function mpStartGameplayUI() {
-            stopMenuMusic();
-            isGameActive = true;
-            document.getElementById('main-menu-layer').style.display = 'none';
-            document.querySelectorAll('#stamina-container, #stamina-label, .hud-label:not(#battery-label)').forEach(el => el.classList.remove('hidden'));
-            document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.classList.remove('hidden'));
-            try { document.body.requestPointerLock(); } catch(e) {}
-            if (!audioCtx) { audioCtx = new (window.AudioContext || window.webkitAudioContext)(); }
-            else if (audioCtx.state === 'suspended') { audioCtx.resume(); }
-            setupAudioSystem();
-            lastTime = performance.now();
+        function mpLeaveRoom() {
+            mpActive = false;
+            mpIsHost = false;
+            mpMatchStarted = false;
+            mpSpectating = false;
+            mpRoomCode = '';
+            for (const pid in mpConns) { try { mpConns[pid].close(); } catch(e) {} }
+            mpConns = {};
+            for (const pid in remotePlayers) removeRemotePlayerAvatar(pid);
+            if (mpPeer) { try { mpPeer.destroy(); } catch(e) {} mpPeer = null; }
+            document.getElementById('mp-lobby-panel').style.display = 'none';
+            document.getElementById('mp-spectate-overlay').classList.add('hidden');
+            document.getElementById('menu-main-view').style.display = 'flex';
             updateMpHud();
         }
 
@@ -862,6 +1019,8 @@
             mpRoomCode = code;
             mpIsHost = true;
             mpActive = true;
+            mpMatchStarted = false;
+            mpSpectating = false;
             mpConns = {};
             remotePlayers = {};
             if (statusEl) statusEl.innerText = 'CREANDO SALA ' + code + '...';
@@ -869,27 +1028,31 @@
             mpPeer = new Peer('RADAL529-' + code);
             mpPeer.on('open', () => {
                 try { navigator.clipboard.writeText(code); } catch(e) {}
-                level = 1;
-                mpSeed = Math.floor(Math.random() * 900000) + 10000;
-                mpStartGameplayUI();
-                loadLevel(mpSeed);
-                showMessage('SALA CREADA: ' + code + ' (COPIADO)');
+                showLobbyScreen();
             });
 
             mpPeer.on('connection', conn => {
                 conn.on('open', () => {
                     mpConns[conn.peer] = conn;
-                    createRemotePlayerAvatar(conn.peer);
-                    conn.send({ type: 'init', level: level, seed: mpSeed, keysHeld: keysHeld });
-                    updateMpHud();
-                    showMessage('¡UN AMIGO SE UNIÓ A LA SALA!');
+                    const rp = createRemotePlayerAvatar(conn.peer);
+                    if (mpMatchStarted) {
+                        // Partida ya en curso -> espera a la siguiente ronda
+                        rp.alive = false;
+                        rp.spectating = true;
+                        rp.group.visible = false;
+                        conn.send({ type: 'waitNextRound', level: level, roomCode: mpRoomCode });
+                        updateMpHud();
+                        showMessage('UN JUGADOR ENTRÓ EN ESPERA PARA LA SIGUIENTE RONDA');
+                    } else {
+                        mpBroadcastLobbyState();
+                    }
                 });
                 conn.on('data', data => handleMpMessage(conn.peer, data));
                 conn.on('close', () => {
                     delete mpConns[conn.peer];
                     removeRemotePlayerAvatar(conn.peer);
-                    updateMpHud();
-                    showMessage('UN JUGADOR SALIÓ DE LA SALA');
+                    if (!mpMatchStarted) mpBroadcastLobbyState();
+                    else { updateMpHud(); showMessage('UN JUGADOR SALIÓ DE LA SALA'); }
                 });
             });
 
@@ -912,6 +1075,8 @@
             mpRoomCode = code;
             mpIsHost = false;
             mpActive = true;
+            mpMatchStarted = false;
+            mpSpectating = false;
             mpConns = {};
             remotePlayers = {};
             if (statusEl) statusEl.innerText = 'CONECTANDO A SALA ' + code + '...';
@@ -922,16 +1087,15 @@
                 conn.on('open', () => {
                     mpConns[conn.peer] = conn;
                     createRemotePlayerAvatar(conn.peer);
-                    mpStartGameplayUI();
+                    showLobbyScreen();
                 });
                 conn.on('data', data => handleMpMessage(conn.peer, data));
                 conn.on('close', () => {
                     delete mpConns[conn.peer];
                     removeRemotePlayerAvatar(conn.peer);
-                    updateMpHud();
                     showMessage('EL HOST CERRÓ LA SALA');
                 });
-                conn.on('error', err => {
+                conn.on('error', () => {
                     if (statusEl) statusEl.innerText = 'NO SE PUDO CONECTAR A ' + code;
                 });
             });
@@ -940,9 +1104,6 @@
                 if (statusEl) statusEl.innerText = 'SALA NO ENCONTRADA O ERROR: ' + err.type;
             });
         }
-        let domStaminaBar, domStaminaContainer, domStaminaLabel, domBatteryBar, domBatteryContainer, domBatteryLabel, domBatteryCount, domDangerOverlay, domStaticNoise, domMessageArea;
-        let mousePitch = 0;
-        let matWall, matFloor, matCeiling, matWoodFrame, matWoodPanel, matTrashMat;
 
         const keys = { w:false, a:false, s:false, d:false, shift:false, f:false, v:false, e:false };
 
@@ -1593,6 +1754,17 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
                     const codeVal = document.getElementById('mp-code-input').value;
                     mpJoinRoom(codeVal);
                 });
+                document.getElementById('btn-lobby-copy').addEventListener('click', () => {
+                    try { navigator.clipboard.writeText(mpRoomCode); } catch(e) {}
+                    const btn = document.getElementById('btn-lobby-copy');
+                    if (btn) { btn.innerText = '¡COPIADO!'; setTimeout(() => { btn.innerText = 'COPIAR CÓDIGO'; }, 1500); }
+                });
+                document.getElementById('btn-lobby-start').addEventListener('click', () => {
+                    mpHostStartMatchFromLobby();
+                });
+                document.getElementById('btn-lobby-leave').addEventListener('click', () => {
+                    mpLeaveRoom();
+                });
 
                 document.querySelectorAll('.test-lvl-btn').forEach(btn => {
                     btn.addEventListener('click', () => {
@@ -2061,7 +2233,7 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
 
                 if (level === 1) {
                     fC.sort(() => Math.random() - 0.5);
-                    const flashCount = mpActive ? 3 : 1;
+                    const flashCount = mpActive ? Math.max(1, mpActivePlayersCount) : 1;
                     for (let fl = 0; fl < flashCount; fl++) {
                         let flashIdx = fC.findIndex(p => (p.x + p.z > 3) && (p.x + p.z < 12));
                         if (flashIdx === -1 && fC.length > 0) flashIdx = 0;
@@ -2070,7 +2242,7 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
                             const itemFlash = crearModeloLinternaSuelo();
                             itemFlash.position.set(flashSpawn.x * WALL_SIZE, 0.2, flashSpawn.z * WALL_SIZE);
                             itemFlash.onBeforeRender = function() { this.rotation.y += 0.02; };
-                            itemFlash.userData = { type: 'item_flashlight' };
+                            itemFlash.userData = { type: 'item_flashlight', netId: 'flash_' + fl };
                             scene.add(itemFlash); objects.push(itemFlash);
                         }
                     }
@@ -2354,7 +2526,12 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
                 
                 generateMaze(); 
                 createPlayer(); 
-                spawnLevelContent(); 
+                spawnLevelContent();
+                for (let oi = 0; oi < objects.length; oi++) {
+                    if (objects[oi] && objects[oi].userData && !objects[oi].userData.netId) {
+                        objects[oi].userData.netId = 'obj_' + oi;
+                    }
+                }
                 spawnMonsters();
                 initParticles();
                 // --- CÓDIGO NUEVO ---
@@ -3217,27 +3394,30 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
 
         function animate() {
             requestAnimationFrame(animate);
-            if (isPaused) {
+            if (isPaused && !mpActive) {
                 renderer.render(scene, camera);
-                return; // ¡IMPORTANTE! Cortamos aquí para que no siga ejecutando nada más.
+                return;
             }
-            // -----------------------
-
-            if(!isGameActive) { renderer.render(scene, camera); return; }
+            // En Multijugador, el mundo sigue corriendo aunque el jugador abra pausa o muera
+            if (!isGameActive && !(mpActive && mpMatchStarted)) {
+                renderer.render(scene, camera);
+                return;
+            }
 
             const time = performance.now();
             const delta = (time - lastTime) / 1000;
             lastTime = time;
             accumulator += Math.min(delta, 0.1);
 
-            if (keys.f && !fPressed && hasFlashlight) { 
+            const localCanControl = isGameActive && !isPaused && !mpSpectating;
+            if (localCanControl && keys.f && !fPressed && hasFlashlight) { 
                 isFlashlightOn = !isFlashlightOn; 
                 fPressed = true; 
                 playSound('click'); 
             }
             if (!keys.f) fPressed = false;
 
-            if (keys.v && !vPressed) { 
+            if (localCanControl && keys.v && !vPressed) { 
                 isFirstPerson = !isFirstPerson; vPressed = true; 
                 if(isFirstPerson) {
                     // camera position is now handled in updateCameraCollision
@@ -3497,7 +3677,9 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
             }
 
             const dir = new THREE.Vector3();
-            if(keys.w) dir.z = -1; if(keys.s) dir.z = 1; if(keys.a) dir.x = -1; if(keys.d) dir.x = 1;
+            if (isGameActive && !isPaused && !mpSpectating) {
+                if(keys.w) dir.z = -1; if(keys.s) dir.z = 1; if(keys.a) dir.x = -1; if(keys.d) dir.x = 1;
+            }
             const now = Date.now();
 
             if(dir.length() > 0) {
@@ -3804,7 +3986,8 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
                         rotY: player.rotation.y,
                         flashOn: isFlashlightOn,
                         hasFlash: hasFlashlight,
-                        isDead: !isGameActive
+                        isDead: !isGameActive,
+                        spectating: mpSpectating
                     });
                 }
                 if (mpIsHost && nowTime - lastMpMonsterSend > 66) {
@@ -3841,18 +4024,13 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
                     const batCounter = domBatteryCount || document.getElementById('battery-count');
                     if(batCounter) batCounter.innerText = `[${batteryCount}]`;
                     showMessage("PILA RECOGIDA [R]");
+                    if (mpActive && o.userData.netId) mpBroadcast({ type: 'collectItem', netId: o.userData.netId });
                     collectObject(o, i);
                 }
                 else if(o.userData.type === 'item_flashlight' && d < 1.5) {
+                    // Si ya tienes linterna en MP, déjala físicamente en el suelo para tu compañero
+                    if (hasFlashlight) continue;
                     playSound('item');
-                    if (hasFlashlight) {
-                        batteryCount++;
-                        const batCounter = domBatteryCount || document.getElementById('battery-count');
-                        if(batCounter) batCounter.innerText = `[${batteryCount}]`;
-                        showMessage("LINTERNA EXTRA -> +1 PILA [R]");
-                        collectObject(o, i);
-                        continue;
-                    }
                     hasFlashlight = true; 
                     battery = 30 + (Math.random() * 70);
                     
@@ -3876,6 +4054,7 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
                     if(flashlight) flashlight.intensity = 8.0;
                     
                     showMessage("LINTERNA RECOGIDA [F]");
+                    if (mpActive && o.userData.netId) mpBroadcast({ type: 'collectItem', netId: o.userData.netId });
                     collectObject(o, i);
                 }
                 else if(o.userData.type === 'door') {
@@ -3884,10 +4063,38 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
                         const colorEsp = (color==='red')?'ROJA':(color==='blue')?'AZUL':'VERDE';
 
                         if(keysHeld[color]) {
-                            showMessage("ABRIR PUERTA " + colorEsp + " [E]");
+                            let canExitDoor = true;
+                            if (mpActive) {
+                                let totalAlive = (isGameActive && !mpSpectating) ? 1 : 0;
+                                let atDoor = (isGameActive && !mpSpectating && d < 4.5) ? 1 : 0;
+                                for (const pid in remotePlayers) {
+                                    const rp = remotePlayers[pid];
+                                    if (rp && rp.alive && !rp.spectating) {
+                                        totalAlive++;
+                                        if (rp.group.position.distanceTo(o.position) < 4.5) atDoor++;
+                                    }
+                                }
+                                if (atDoor < totalAlive) {
+                                    canExitDoor = false;
+                                    showMessage(`ESPERANDO AL EQUIPO EN LA PUERTA (${atDoor}/${totalAlive})`);
+                                } else {
+                                    showMessage(`¡EQUIPO REUNIDO (${atDoor}/${totalAlive})! ABRIR PUERTA [E]`);
+                                }
+                            } else {
+                                showMessage("ABRIR PUERTA " + colorEsp + " [E]");
+                            }
+
                             if(keys.e) {
-                                if(!isGameActive) return;
+                                if(!isGameActive || mpSpectating) return;
                                 if (mpActive) {
+                                    if (!canExitDoor) {
+                                        const nowLock = Date.now();
+                                        if (!o.userData.lastLockedTime || nowLock - o.userData.lastLockedTime > 500) {
+                                            playSound('locked');
+                                            o.userData.lastLockedTime = nowLock;
+                                        }
+                                        return;
+                                    }
                                     if (mpIsHost) mpHostAdvanceLevel();
                                     else mpBroadcast({ type: 'requestNextLevel' });
                                     return;
