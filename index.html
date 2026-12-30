@@ -2013,8 +2013,8 @@
                         // 1. Rotación Horizontal (Cuerpo del jugador)
                         player.rotation.y -= e.movementX * MOUSE_SENSITIVITY;
 
-                        // Acumular velocidad angular para Motion Blur dinámico
-                        camMouseVel = Math.min(90, camMouseVel + Math.hypot(e.movementX, e.movementY) * 0.45);
+                        // Acumular velocidad angular del frame actual para Motion Blur instantáneo
+                        camMouseVel = Math.min(75, camMouseVel + Math.hypot(e.movementX, e.movementY) * 0.65);
 
                         // 2. Rotación Vertical (Cabeza/Pivote)
                         mousePitch -= e.movementY * MOUSE_SENSITIVITY;
@@ -4417,14 +4417,16 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
             }
             camera.rotation.z = THREE.MathUtils.lerp(camera.rotation.z, targetRollZ, 0.22);
 
-            // --- MOTION BLUR DINÁMICO POR VELOCIDAD DE CÁMARA (Fuerte en PP, sutil en TP, 0ms CPU) ---
-            camMouseVel *= Math.pow(0.0008, Math.min(delta, 0.05));
+            // --- MOTION BLUR INSTANTÁNEO POR FRAME (Cero persistencia al detener la cámara) ---
             const modeScale = isFirstPerson ? 1.0 : 0.42;
-            const sprintBonus = (isFirstPerson && isRunningState) ? 0.35 : 0;
-            const targetBlur = Math.min(3.2, (camMouseVel * 0.055 * modeScale) + sprintBonus);
-            currentMotionBlur += (targetBlur - currentMotionBlur) * 0.32;
+            const sprintBonus = (isFirstPerson && isRunningState) ? 0.25 : 0;
+            const targetBlur = Math.min(3.0, (camMouseVel * 0.055 * modeScale) + sprintBonus);
+            camMouseVel = 0; // Reiniciar cada frame para que al parar el mouse sea 0 al instante
+            const lerpSpeed = (targetBlur < currentMotionBlur) ? 0.82 : 0.65;
+            currentMotionBlur += (targetBlur - currentMotionBlur) * lerpSpeed;
+            if (currentMotionBlur < 0.16 && targetBlur < 0.16) currentMotionBlur = 0;
             if (renderer && renderer.domElement) {
-                const blurPx = (currentMotionBlur > 0.12) ? currentMotionBlur.toFixed(2) : '0';
+                const blurPx = (currentMotionBlur > 0.16) ? currentMotionBlur.toFixed(2) : '0';
                 const filterStr = (blurPx !== '0')
                     ? `contrast(1.08) brightness(1.06) saturate(0.92) blur(${blurPx}px)`
                     : 'contrast(1.08) brightness(1.06) saturate(0.92)';
