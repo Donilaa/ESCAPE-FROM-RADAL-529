@@ -2203,7 +2203,8 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
             const startZ = player.position.z + fwd.z * 0.45 + right.z * 0.25;
             const safeX = checkDetailedCollision({ x: startX, y: player.position.y, z: startZ }) ? player.position.x : startX;
             const safeZ = checkDetailedCollision({ x: startX, y: player.position.y, z: startZ }) ? player.position.z : startZ;
-            const pitchLift = Math.max(-0.2, Math.min(0.8, mousePitch));
+            const pitch = (playerPivot && playerPivot.rotation) ? playerPivot.rotation.x : 0;
+            const pitchLift = Math.max(-0.2, Math.min(0.8, pitch));
             return {
                 x: safeX, y: startY, z: safeZ,
                 vx: fwd.x * 5.2,
@@ -2244,11 +2245,11 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
 
         function dropBattery() {
             if (!isGameActive || isPaused || mpSpectating || batteryCount <= 0) return;
+            const launch = getThrowLaunchData();
             batteryCount--;
             const batCounter = domBatteryCount || document.getElementById('battery-count');
             if (batCounter) batCounter.innerText = `[${batteryCount}]`;
 
-            const launch = getThrowLaunchData();
             const netId = 'drop_bat_' + Date.now() + '_' + Math.floor(Math.random() * 9999);
             spawnDroppedItem('battery', launch.x, launch.y, launch.z, netId, undefined, true, launch.vx, launch.vy, launch.vz);
             if (mpActive) {
