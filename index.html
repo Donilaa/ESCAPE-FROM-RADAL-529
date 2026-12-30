@@ -3851,11 +3851,18 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
             // En 3ª persona, la linterna va físicamente sujeta en la mano derecha del personaje
             if (playerBodyGroup && playerBodyGroup.userData.limbs && playerBodyGroup.userData.limbs.rightHand) {
                 playerBodyGroup.userData.limbs.rightHand.add(flashModel);
-                flashModel.position.set(0, -0.04, 0);
-                flashModel.rotation.set(-Math.PI / 2, 0, 0);
+                flashModel.position.set(0, -0.02, -0.05);
+                flashModel.rotation.set(-Math.PI / 2 + 0.16, 0, 0);
             } else {
                 playerPivot.add(flashModel);
             }
+
+            // Luz de rebote global (GI Bounce) permanente en escena (0ms recompilación)
+            // Simula el rebote del haz de linterna al fondo del pasillo para que los charcos del suelo
+            // reflejen dinámicamente la luz dorada de la linterna exactamente como en un motor AAA
+            window.flashBounceLight = new THREE.PointLight(0xffe8c2, 0, 11, 1.4);
+            scene.add(window.flashBounceLight);
+
             // Mantener flashModel y flashlight presentes para evitar recompilación de shaders
             flashModel.visible = true;
             handle.visible = hasFlashlight;
@@ -4214,16 +4221,41 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
                     if(playerBodyGroup) playerBodyGroup.visible = true;
                     if (playerBodyGroup && playerBodyGroup.userData.limbs && playerBodyGroup.userData.limbs.rightHand) {
                         playerBodyGroup.userData.limbs.rightHand.add(flashModel);
-                        flashModel.position.set(0, -0.04, 0);
-                        flashModel.rotation.set(-Math.PI / 2, 0, 0);
+                        flashModel.position.set(0, -0.02, -0.05);
+                        flashModel.rotation.set(-Math.PI / 2 + 0.16, 0, 0);
                     }
                 }
             }
             if (!keys.v) vPressed = false;
 
             // --- LÓGICA DE LINTERNA MEJORADA CON FLASHAZO ---
+            const flashLitNow = (isFlashlightOn && battery > 0 && hasFlashlight);
             if (window.flashVolumetricCone) {
-                window.flashVolumetricCone.visible = (isFlashlightOn && battery > 0 && hasFlashlight);
+                window.flashVolumetricCone.visible = flashLitNow;
+            }
+            if (window.flashBounceLight) {
+                if (flashLitNow) {
+                    const fOrig = new THREE.Vector3();
+                    flashlight.getWorldPosition(fOrig);
+                    const fTgt = new THREE.Vector3();
+                    flashlight.target.getWorldPosition(fTgt);
+                    const fDir = fTgt.sub(fOrig).normalize();
+                    cameraRaycaster.set(fOrig, fDir);
+                    cameraRaycaster.far = 14.0;
+                    const hits = cameraRaycaster.intersectObjects(walls, false);
+                    let bounceDist = 6.5;
+                    if (hits.length > 0 && hits[0].distance < 12.0) {
+                        bounceDist = Math.max(1.5, hits[0].distance - 0.6);
+                    }
+                    const bx = fOrig.x + fDir.x * bounceDist;
+                    const by = Math.max(player.position.y + 0.65, Math.min(player.position.y + 3.2, fOrig.y + fDir.y * bounceDist));
+                    const bz = fOrig.z + fDir.z * bounceDist;
+                    window.flashBounceLight.position.lerp(new THREE.Vector3(bx, by, bz), 0.35);
+                    window.flashBounceLight.intensity = (performance.now() < flashEndTime) ? 5.0 : 1.75;
+                    cameraRaycaster.far = Infinity;
+                } else {
+                    window.flashBounceLight.intensity = 0;
+                }
             }
             if (isFlashlightOn && battery > 0 && hasFlashlight) {
                 battery -= delta * 2.5; 
