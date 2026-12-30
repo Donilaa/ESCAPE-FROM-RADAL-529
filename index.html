@@ -671,6 +671,7 @@
         let mpMatchStarted = false;
         let mpSpectating = false;
         let mpActivePlayersCount = 1;
+        let mpNewFlashlightsCount = 0;
         let mpPeer = null;
         let mpRoomCode = '';
         let mpSeed = 0;
@@ -836,6 +837,7 @@
             battery = 100;
             batteryCount = 0;
             mpActivePlayersCount = 1 + Object.keys(mpConns).length;
+            mpNewFlashlightsCount = mpActivePlayersCount;
             mpSeed = Math.floor(Math.random() * 900000) + 10000;
 
             mpStartGameplayUI();
@@ -847,7 +849,8 @@
                 type: 'startMatch',
                 level: level,
                 seed: mpSeed,
-                activeCount: mpActivePlayersCount
+                activeCount: mpActivePlayersCount,
+                newFlashlights: mpNewFlashlightsCount
             });
             showMessage(`MISIÓN INICIADA (${mpActivePlayersCount} JUGADORES)`);
         }
@@ -871,17 +874,17 @@
                 updateMpHud();
             }
             else if (data.type === 'startMatch') {
+                const wasSpectating = mpSpectating;
                 mpMatchStarted = true;
                 mpSpectating = false;
                 level = data.level;
                 mpSeed = data.seed;
                 mpActivePlayersCount = data.activeCount || 2;
-                if (level >= 2) {
-                    hasFlashlight = true;
-                    isFlashlightOn = true;
-                    battery = 100;
-                    if (batteryCount < 1) batteryCount = 2;
-                } else {
+                mpNewFlashlightsCount = (data.newFlashlights !== undefined) ? data.newFlashlights : 0;
+
+                // En Nivel 1 o si eres un jugador nuevo que recién entra desde espera, empiezas SIN linterna.
+                // Si ya estabas jugando el piso anterior, conservas exactamente lo que lograste (si dejaste tu linterna atrás, sigues sin ella).
+                if (level === 1 || wasSpectating) {
                     hasFlashlight = false;
                     isFlashlightOn = false;
                     battery = 100;
@@ -895,7 +898,11 @@
                 isGameActive = true;
                 isPaused = false;
                 loadLevel(mpSeed);
-                showMessage(`NIVEL ${level} INICIADO (${mpActivePlayersCount} JUGADORES)`);
+                if (!hasFlashlight && mpNewFlashlightsCount > 0) {
+                    showMessage(`NIVEL ${level} — BUSCA UNA LINTERNA (${mpNewFlashlightsCount} NUEVA${mpNewFlashlightsCount > 1 ? 'S' : ''})`);
+                } else {
+                    showMessage(`NIVEL ${level} INICIADO (${mpActivePlayersCount} JUGADORES)`);
+                }
             }
             else if (data.type === 'player') {
                 const senderId = data.from || peerId;
@@ -974,7 +981,16 @@
                     isGameActive = false;
                     return;
                 }
-                // Todos los jugadores conectados (incluso quienes esperaban o murieron) entran al nuevo piso
+                // Contar cuántos jugadores NUEVOS estaban esperando para entrar en este piso
+                let lateJoiners = 0;
+                for (const pid in remotePlayers) {
+                    if (remotePlayers[pid] && remotePlayers[pid].spectating) {
+                        lateJoiners++;
+                        remotePlayers[pid].spectating = false;
+                        remotePlayers[pid].alive = true;
+                    }
+                }
+                mpNewFlashlightsCount = lateJoiners;
                 mpActivePlayersCount = 1 + Object.keys(mpConns).length;
                 mpSeed = Math.floor(Math.random() * 900000) + 10000;
                 mpSpectating = false;
@@ -987,7 +1003,8 @@
                     type: 'startMatch',
                     level: level,
                     seed: mpSeed,
-                    activeCount: mpActivePlayersCount
+                    activeCount: mpActivePlayersCount,
+                    newFlashlights: mpNewFlashlightsCount
                 });
             }, 1800);
         }
@@ -2231,9 +2248,9 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
             if (numFloors === 1) {
                 const { w: wC, f: fC } = getCandidates(mazeGrid);
 
-                if (level === 1) {
+                const flashCount = mpActive ? mpNewFlashlightsCount : (level === 1 ? 1 : 0);
+                if (flashCount > 0) {
                     fC.sort(() => Math.random() - 0.5);
-                    const flashCount = mpActive ? Math.max(1, mpActivePlayersCount) : 1;
                     for (let fl = 0; fl < flashCount; fl++) {
                         let flashIdx = fC.findIndex(p => (p.x + p.z > 3) && (p.x + p.z < 12));
                         if (flashIdx === -1 && fC.length > 0) flashIdx = 0;
@@ -2242,11 +2259,11 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
                             const itemFlash = crearModeloLinternaSuelo();
                             itemFlash.position.set(flashSpawn.x * WALL_SIZE, 0.2, flashSpawn.z * WALL_SIZE);
                             itemFlash.onBeforeRender = function() { this.rotation.y += 0.02; };
-                            itemFlash.userData = { type: 'item_flashlight', netId: 'flash_' + fl };
+                            itemFlash.userData = { type: 'item_flashlight', netId: 'flash_' + level + '_' + fl };
                             scene.add(itemFlash); objects.push(itemFlash);
                         }
                     }
-                    showMessage("BUSCA UNA FUENTE DE LUZ");
+                    if (!hasFlashlight) showMessage("BUSCA UNA FUENTE DE LUZ");
                 }
 
                 const numCrates = 3 + level;
@@ -2280,6 +2297,24 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
                 // MULTIPISO (Nivel 3+)
                 const cand0 = getCandidates(mazeGrid[0]);
                 const cand1 = getCandidates(mazeGrid[1]);
+
+                // Si entraron jugadores nuevos en este piso multipiso, generar exactamente 1 linterna por cada jugador nuevo en Piso 0
+                if (mpActive && mpNewFlashlightsCount > 0) {
+                    cand0.f.sort(() => Math.random() - 0.5);
+                    for (let fl = 0; fl < mpNewFlashlightsCount; fl++) {
+                        let flashIdx = cand0.f.findIndex(p => (p.x + p.z > 3) && (p.x + p.z < 12));
+                        if (flashIdx === -1 && cand0.f.length > 0) flashIdx = 0;
+                        if (flashIdx !== -1) {
+                            const flashSpawn = cand0.f.splice(flashIdx, 1)[0];
+                            const itemFlash = crearModeloLinternaSuelo();
+                            itemFlash.position.set(flashSpawn.x * WALL_SIZE, 0.2, flashSpawn.z * WALL_SIZE);
+                            itemFlash.onBeforeRender = function() { this.rotation.y += 0.02; };
+                            itemFlash.userData = { type: 'item_flashlight', netId: 'flash_' + level + '_' + fl };
+                            scene.add(itemFlash); objects.push(itemFlash);
+                        }
+                    }
+                    if (!hasFlashlight) showMessage("BUSCA UNA FUENTE DE LUZ");
+                }
 
                 // Piso 0: Cajas, basura y 2 baterías
                 for(let i=0; i<4; i++) {
