@@ -1914,8 +1914,8 @@
 
                 // Sin envMap artificial brillante para que los charcos SOLO reflejen la linterna y luces reales
                 scene.environment = null;
-                scene.add(new THREE.HemisphereLight(0x283242, 0x100c09, 0.28));
-                scene.add(new THREE.AmbientLight(0x181a20)); 
+                scene.add(new THREE.HemisphereLight(0x606e80, 0x262220, 0.55));
+                scene.add(new THREE.AmbientLight(0x7c808a)); 
 
                 loadLevel();
 
@@ -3122,9 +3122,9 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
                     }
                 }
 
-                // Iluminación de terror real: oscura y opresiva, la linterna vuelve a ser esencial
-                scene.add(new THREE.HemisphereLight(0x2a3444, 0x100c09, 0.30));
-                scene.add(new THREE.AmbientLight(0x1a1c22));
+                // Visibilidad equilibrada como antes del cambio AAA (jugable a oscuras + contraste con linterna)
+                scene.add(new THREE.HemisphereLight(0x606e80, 0x262220, 0.55));
+                scene.add(new THREE.AmbientLight(0x7c808a));
 
                 monsters = []; objects = []; collidables = []; walls = [];
                 wallLights = [];
@@ -3696,7 +3696,7 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
             player.add(playerBodyGroup);
 
             // Luz sutil de adaptación visual (permite orientarse a oscuras sin linterna sin romper el terror)
-            const eyeAdaptLight = new THREE.PointLight(0x4a5870, 0.24, 5.5);
+            const eyeAdaptLight = new THREE.PointLight(0x667080, 0.35, 8.0);
             eyeAdaptLight.position.set(0, 1.5, 0);
             player.add(eyeAdaptLight);
             
