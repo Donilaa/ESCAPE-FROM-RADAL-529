@@ -1011,6 +1011,25 @@
             const glbPlayer = cloneNormalizedGLB('player', 1.82, 'ground');
             if (glbPlayer) {
                 glbPlayer.root.rotation.y = Math.PI;
+                if (glbPlayer.animations && glbPlayer.animations.length > 0) {
+                    const mixer = new THREE.AnimationMixer(glbPlayer.root);
+                    const actions = {};
+                    glbPlayer.animations.forEach(clip => {
+                        actions[clip.name.toLowerCase()] = mixer.clipAction(clip);
+                    });
+                    const keys = Object.keys(actions);
+                    const walkKey = keys.find(k => k.includes('walk')) || keys[0];
+                    const runKey = keys.find(k => k.includes('run')) || walkKey;
+                    const idleKey = keys.find(k => k.includes('idle')) || null;
+                    const startKey = idleKey || walkKey;
+                    if (startKey && actions[startKey]) {
+                        actions[startKey].play();
+                        glbPlayer.group.userData.currentAnim = startKey;
+                    }
+                    glbPlayer.group.userData.mixer = mixer;
+                    glbPlayer.group.userData.actions = actions;
+                    glbPlayer.group.userData.animMap = { idle: idleKey, walk: walkKey, run: runKey };
+                }
                 return glbPlayer.group;
             }
             const grp = new THREE.Group();
@@ -1107,6 +1126,29 @@
         }
 
         function animateSurvivorLimbs(grp, isMoving, isRunning, holdingFlashlight, dt) {
+            if (grp && grp.userData && grp.userData.mixer) {
+                const { mixer, actions, animMap } = grp.userData;
+                const desiredKey = isMoving ? (isRunning ? animMap.run : animMap.walk) : animMap.idle;
+                if (desiredKey && actions[desiredKey] && grp.userData.currentAnim !== desiredKey) {
+                    const prev = actions[grp.userData.currentAnim];
+                    if (prev) prev.fadeOut(0.18);
+                    actions[desiredKey].reset().fadeIn(0.18).play();
+                    grp.userData.currentAnim = desiredKey;
+                }
+                if (isMoving) {
+                    mixer.timeScale = isRunning ? (animMap.run === animMap.walk ? 1.45 : 1.15) : 1.0;
+                    mixer.update(dt);
+                    grp.scale.y = THREE.MathUtils.lerp(grp.scale.y, 1.0, 0.25);
+                } else if (animMap.idle) {
+                    mixer.timeScale = 1.0;
+                    mixer.update(dt);
+                } else {
+                    // Clip único (ej. Take 001): pausar al detenerse con respiración sutil
+                    mixer.timeScale = 0.0;
+                    grp.scale.y = 1.0 + Math.sin(performance.now() * 0.0025) * 0.008;
+                }
+                return;
+            }
             const L = grp && grp.userData ? grp.userData.limbs : null;
             if (!L) return;
 
@@ -4615,9 +4657,9 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
 
             // Animación real de caminata / carrera del personaje en 3ª persona
             if (playerBodyGroup) {
-                if (playerBodyGroup.userData && playerBodyGroup.userData.limbs) {
+                if (playerBodyGroup.userData && (playerBodyGroup.userData.limbs || playerBodyGroup.userData.mixer)) {
                     animateSurvivorLimbs(playerBodyGroup, isMoving && localCanControl, isRunningState && localCanControl, hasFlashlight, delta);
-                    if (!isFirstPerson && hasFlashlight) {
+                    if (!isFirstPerson && hasFlashlight && playerBodyGroup.userData.limbs) {
                         const pitchVal = playerPivot ? playerPivot.rotation.x : 0;
                         playerBodyGroup.userData.limbs.armR.rotation.x += pitchVal * 0.85;
                     }
