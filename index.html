@@ -3806,13 +3806,13 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
                 }
             }
 
-            const wallGeo = new THREE.BoxGeometry(WALL_SIZE, WALL_HEIGHT, WALL_SIZE);
+            const wallFaceGeo = new THREE.PlaneGeometry(WALL_SIZE, WALL_HEIGHT);
             const ceilingTileGeo = new THREE.PlaneGeometry(WALL_SIZE, WALL_SIZE);
             const floorTileGeo = new THREE.PlaneGeometry(WALL_SIZE, WALL_SIZE);
             const runeGeo = new THREE.PlaneGeometry(1.5, 1.5); 
             const baseY = floorIdx * FLOOR_HEIGHT;
 
-            // Suelo del piso
+            // Suelo del piso 0
             if (floorIdx === 0) {
                 const floorGeo = new THREE.PlaneGeometry(mazeSize*WALL_SIZE, mazeSize*WALL_SIZE, mazeSize*2, mazeSize*2);
                 if(matFloor.map) matFloor.map.repeat.set(mazeSize/4, mazeSize/4);
@@ -3825,63 +3825,132 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
                 scene.add(floor);
             }
 
+            // Face culling + InstancedMesh: SOLO generar las caras de pared visibles hacia pasillos (0)
+            const wallFaces = [];
+            const ceilTiles = [];
+            const floor1Tiles = [];
+            const halfW = WALL_SIZE / 2;
+
             for(let x=0; x<mazeSize; x++) { 
                 for(let z=0; z<mazeSize; z++) { 
                     const isStairLowerHole = hasStairs && staircaseData && (x === staircaseData.x && (z === staircaseData.zStart || z === staircaseData.zEnd));
-                    const isStairUpperExit = hasStairs && staircaseData && (x === staircaseData.x && z === staircaseData.zEnd);
 
-                    if(grid[x][z] === 1) { 
-                        // Pared sólida
-                        const w = new THREE.Mesh(wallGeo, matWall.clone());
-                        w.material.color = wallColors[x][z]; 
-                        w.position.set(x*WALL_SIZE, baseY + WALL_HEIGHT/2, z*WALL_SIZE); 
-                        w.castShadow = true;
-                        w.receiveShadow = true;
-                        scene.add(w); walls.push(w); 
+                    if(grid[x][z] === 1) {
+                        const col = wallColors[x][z];
+                        const wx = x * WALL_SIZE;
+                        const wz = z * WALL_SIZE;
+                        const wy = baseY + WALL_HEIGHT / 2;
+
+                        // Solo agregar caras que miran directamente hacia una celda pasillo (=== 0)
+                        if (z < mazeSize - 1 && grid[x][z + 1] === 0) {
+                            wallFaces.push({ x: wx, y: wy, z: wz + halfW, rotY: 0, color: col });
+                        }
+                        if (z > 0 && grid[x][z - 1] === 0) {
+                            wallFaces.push({ x: wx, y: wy, z: wz - halfW, rotY: Math.PI, color: col });
+                        }
+                        if (x < mazeSize - 1 && grid[x + 1] && grid[x + 1][z] === 0) {
+                            wallFaces.push({ x: wx + halfW, y: wy, z: wz, rotY: Math.PI / 2, color: col });
+                        }
+                        if (x > 0 && grid[x - 1] && grid[x - 1][z] === 0) {
+                            wallFaces.push({ x: wx - halfW, y: wy, z: wz, rotY: -Math.PI / 2, color: col });
+                        }
 
                         // Runas de sangre
                         if(Math.random() > 0.96) { 
                             const randomBloodMat = bloodRuneMaterials[Math.floor(Math.random() * bloodRuneMaterials.length)];
                             const rune = new THREE.Mesh(runeGeo, randomBloodMat);
                             let placed = false;
-                            if(z>0 && grid[x][z-1]===0) { rune.position.set(x*WALL_SIZE, baseY + WALL_HEIGHT/2, z*WALL_SIZE-WALL_SIZE/2-0.05); placed=true; }
-                            else if (z<mazeSize-1 && grid[x][z+1]===0) { rune.position.set(x*WALL_SIZE, baseY + WALL_HEIGHT/2, z*WALL_SIZE+WALL_SIZE/2+0.05); rune.rotation.y=Math.PI; placed=true; }
-                            else if(x>0 && grid[x-1][z]===0) { rune.position.set(x*WALL_SIZE-WALL_SIZE/2-0.05, baseY + WALL_HEIGHT/2, z*WALL_SIZE); rune.rotation.y=-Math.PI/2; placed=true; }
-                            else if (x<mazeSize-1 && grid[x+1][z]===0) { rune.position.set(x*WALL_SIZE+WALL_SIZE/2+0.05, baseY + WALL_HEIGHT/2, z*WALL_SIZE); rune.rotation.y=Math.PI/2; placed=true; }
+                            if(z>0 && grid[x][z-1]===0) { rune.position.set(wx, wy, wz - halfW - 0.05); rune.rotation.y = Math.PI; placed=true; }
+                            else if (z<mazeSize-1 && grid[x][z+1]===0) { rune.position.set(wx, wy, wz + halfW + 0.05); placed=true; }
+                            else if(x>0 && grid[x-1][z]===0) { rune.position.set(wx - halfW - 0.05, wy, wz); rune.rotation.y = -Math.PI/2; placed=true; }
+                            else if (x<mazeSize-1 && grid[x+1][z]===0) { rune.position.set(wx + halfW + 0.05, wy, wz); rune.rotation.y = Math.PI/2; placed=true; }
                             if(placed) scene.add(rune);
                         }
                     } 
                     else {
                         // Pasillo: Suelo en el Piso 1 (dejando abierto todo el hueco de la escalera)
                         if (floorIdx === 1 && !isStairLowerHole) {
-                            const fl = new THREE.Mesh(floorTileGeo, window.matFloorTileUpper || matFloor);
-                            fl.receiveShadow = true;
-                            fl.position.set(x*WALL_SIZE, baseY, z*WALL_SIZE);
-                            fl.rotation.x = -Math.PI / 2;
-                            scene.add(fl);
+                            floor1Tiles.push({ x: x * WALL_SIZE, y: baseY, z: z * WALL_SIZE });
                         }
 
                         // Techo (salvo en el hueco de la escalera del Piso 0)
                         if (!(floorIdx === 0 && isStairLowerHole)) {
-                            const c = new THREE.Mesh(ceilingTileGeo, matWall.clone());
                             let neighborsColors = [];
                             if(x>0 && grid[x-1][z]===1) neighborsColors.push(wallColors[x-1][z]);
                             if(x<mazeSize-1 && grid[x+1][z]===1) neighborsColors.push(wallColors[x+1][z]);
                             if(z>0 && grid[x][z-1]===1) neighborsColors.push(wallColors[x][z-1]);
                             if(z<mazeSize-1 && grid[x][z+1]===1) neighborsColors.push(wallColors[x][z+1]);
-
-                            if(neighborsColors.length > 0) {
-                                c.material.color = neighborsColors[Math.floor(Math.random() * neighborsColors.length)];
-                            } else {
-                                c.material.color = wallColors[x][z];
-                            }
-                            
-                            c.position.set(x*WALL_SIZE, baseY + WALL_HEIGHT, z*WALL_SIZE);
-                            c.rotation.x = Math.PI / 2;
-                            scene.add(c);
+                            const cColor = (neighborsColors.length > 0)
+                                ? neighborsColors[Math.floor(Math.random() * neighborsColors.length)]
+                                : wallColors[x][z];
+                            ceilTiles.push({ x: x * WALL_SIZE, y: baseY + WALL_HEIGHT, z: z * WALL_SIZE, color: cColor });
                         }
                     }
                 }
+            }
+
+            const dummy = new THREE.Object3D();
+
+            // 1 solo Draw Call para TODAS las caras visibles de pared de este piso
+            if (wallFaces.length > 0) {
+                const wallInstMat = matWall.clone();
+                wallInstMat.color.setHex(0xffffff);
+                wallInstMat.shadowSide = THREE.DoubleSide;
+                const wallInst = new THREE.InstancedMesh(wallFaceGeo, wallInstMat, wallFaces.length);
+                wallInst.castShadow = true;
+                wallInst.receiveShadow = true;
+                wallInst.frustumCulled = false;
+                for (let i = 0; i < wallFaces.length; i++) {
+                    const f = wallFaces[i];
+                    dummy.position.set(f.x, f.y, f.z);
+                    dummy.rotation.set(0, f.rotY, 0);
+                    dummy.scale.set(1, 1, 1);
+                    dummy.updateMatrix();
+                    wallInst.setMatrixAt(i, dummy.matrix);
+                    wallInst.setColorAt(i, f.color);
+                }
+                wallInst.instanceMatrix.needsUpdate = true;
+                if (wallInst.instanceColor) wallInst.instanceColor.needsUpdate = true;
+                scene.add(wallInst);
+                walls.push(wallInst);
+            }
+
+            // 1 solo Draw Call para TODOS los techos de este piso
+            if (ceilTiles.length > 0) {
+                const ceilInstMat = matWall.clone();
+                ceilInstMat.color.setHex(0xffffff);
+                const ceilInst = new THREE.InstancedMesh(ceilingTileGeo, ceilInstMat, ceilTiles.length);
+                ceilInst.receiveShadow = true;
+                ceilInst.frustumCulled = false;
+                for (let i = 0; i < ceilTiles.length; i++) {
+                    const ct = ceilTiles[i];
+                    dummy.position.set(ct.x, ct.y, ct.z);
+                    dummy.rotation.set(Math.PI / 2, 0, 0);
+                    dummy.scale.set(1, 1, 1);
+                    dummy.updateMatrix();
+                    ceilInst.setMatrixAt(i, dummy.matrix);
+                    ceilInst.setColorAt(i, ct.color);
+                }
+                ceilInst.instanceMatrix.needsUpdate = true;
+                if (ceilInst.instanceColor) ceilInst.instanceColor.needsUpdate = true;
+                scene.add(ceilInst);
+            }
+
+            // 1 solo Draw Call para TODAS las losas de suelo del Piso 1
+            if (floor1Tiles.length > 0) {
+                const floor1Inst = new THREE.InstancedMesh(floorTileGeo, window.matFloorTileUpper || matFloor, floor1Tiles.length);
+                floor1Inst.receiveShadow = true;
+                floor1Inst.frustumCulled = false;
+                for (let i = 0; i < floor1Tiles.length; i++) {
+                    const ft = floor1Tiles[i];
+                    dummy.position.set(ft.x, ft.y, ft.z);
+                    dummy.rotation.set(-Math.PI / 2, 0, 0);
+                    dummy.scale.set(1, 1, 1);
+                    dummy.updateMatrix();
+                    floor1Inst.setMatrixAt(i, dummy.matrix);
+                }
+                floor1Inst.instanceMatrix.needsUpdate = true;
+                scene.add(floor1Inst);
             }
         }
 
