@@ -797,7 +797,7 @@
             window.glbTrashProps = [];
             allModels.forEach(name => {
                 loader.load(
-                    `assets/models/${name}.glb`,
+                    `assets/models/${name}.glb?v=2`,
                     gltf => {
                         if (name === 'door' && gltf.scene) {
                             // door.glb contiene 2 puertas (Null_1 abierta y Null cerrada); dejamos SOLO la cerrada
