@@ -694,29 +694,34 @@
             const entry = glbCache[name];
             if (!entry || !entry.scene) return null;
 
+            // Cachear bounding box una sola vez por modelo para evitar freezeos de CPU al clonar/dropear en vivo
+            if (!entry.normMeta) {
+                const rawBox = new THREE.Box3().setFromObject(entry.scene);
+                const rawSize = new THREE.Vector3();
+                const rawCenter = new THREE.Vector3();
+                rawBox.getSize(rawSize);
+                rawBox.getCenter(rawCenter);
+                entry.normMeta = {
+                    maxDim: Math.max(rawSize.x, rawSize.y, rawSize.z) || 1,
+                    center: rawCenter,
+                    minY: rawBox.min.y
+                };
+            }
+
             const cloned = (entry.animations && entry.animations.length > 0 && THREE.SkeletonUtils)
                 ? THREE.SkeletonUtils.clone(entry.scene)
                 : entry.scene.clone(true);
 
-            const box = new THREE.Box3().setFromObject(cloned);
-            const size = new THREE.Vector3();
-            box.getSize(size);
-
-            const maxDim = Math.max(size.x, size.y, size.z) || 1;
-            const scale = targetSize / maxDim;
+            const scale = targetSize / entry.normMeta.maxDim;
             cloned.scale.setScalar(scale);
 
-            const box2 = new THREE.Box3().setFromObject(cloned);
-            const c2 = new THREE.Vector3();
-            box2.getCenter(c2);
-
             const wrapper = new THREE.Group();
-            cloned.position.x -= c2.x;
-            cloned.position.z -= c2.z;
+            cloned.position.x -= entry.normMeta.center.x * scale;
+            cloned.position.z -= entry.normMeta.center.z * scale;
             if (centerMode === 'ground') {
-                cloned.position.y -= box2.min.y;
+                cloned.position.y -= entry.normMeta.minY * scale;
             } else {
-                cloned.position.y -= c2.y;
+                cloned.position.y -= entry.normMeta.center.y * scale;
             }
 
             cloned.traverse(child => {
@@ -1312,13 +1317,13 @@
                 fBody.rotation.x = Math.PI / 2;
                 flashGrp.add(fBody);
             }
-            const fLens = new THREE.Mesh(new THREE.CircleGeometry(0.042, 10), new THREE.MeshBasicMaterial({ color: 0xfff8cc }));
-            fLens.position.set(0, 0, -0.172);
+            const fLens = new THREE.Mesh(new THREE.CircleGeometry(0.031, 12), new THREE.MeshBasicMaterial({ color: 0xfff8cc }));
+            fLens.position.set(0, 0, -0.166);
             fLens.rotation.y = Math.PI;
             fLens.visible = false;
             const spot = new THREE.SpotLight(0xfff4dd, 0, 26, Math.PI / 4.2, 0.55, 1.2);
-            spot.position.set(0, 0.06, -0.18);
-            spot.target.position.set(0, 0.06, -8);
+            spot.position.set(0, 0.04, -0.17);
+            spot.target.position.set(0, 0.04, -8);
             flashGrp.add(fLens, spot, spot.target);
             if (grp.userData.limbs && grp.userData.limbs.rightHand) {
                 flashGrp.position.set(0, -0.04, 0);
@@ -3354,13 +3359,13 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
                 // Acostar la linterna en el suelo (el eje +Y del .glb apunta hacia -X)
                 glbFlash.root.rotation.z = Math.PI / 2;
 
-                // Lente brillante en el cabezal
+                // Lente brillante alineado exactamente dentro del bisel de flashlight.glb
                 const lente = new THREE.Mesh(
-                    new THREE.CircleGeometry(0.055, 12),
+                    new THREE.CircleGeometry(0.040, 12),
                     new THREE.MeshBasicMaterial({ color: 0xfff5aa })
                 );
                 lente.rotation.y = -Math.PI / 2;
-                lente.position.set(-0.215, 0, 0);
+                lente.position.set(-0.212, 0, 0);
                 glbFlash.group.add(lente);
 
                 if (withLight) {
@@ -3813,6 +3818,12 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
                     }
                     updateMpHud();
                 }
+                // Pre-compilar shaders y subir texturas de flashModel/GLBs durante la carga del nivel (cero freeze al recoger/dropear)
+                if (renderer && scene && camera) {
+                    if (flashModel) flashModel.traverse(c => { if (c.isMesh && c !== window.flashVolumetricCone) c.visible = true; });
+                    try { renderer.compile(scene, camera); } catch(e) {}
+                    if (flashModel) flashModel.traverse(c => { if (c.isMesh && c !== window.flashVolumetricCone) c.visible = hasFlashlight; });
+                }
                 nextAmbienceTime = performance.now() + 20000 + (Math.random() * 30000);
 
             } catch(e) { Math.random = _origRandom; logError("Level Error: " + e.message); }
@@ -3902,11 +3913,14 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
             bulbMesh.position.set(0, -0.32, 0.37);
             grp.add(bulbMesh);
 
-            // 7. Luz puntual cálida
+            // 7. Luz puntual cálida (NO crear PointLight en ampolletas rotas para no inflar shaders WebGL)
             const baseIntensity = isBroken ? 0 : (0.9 + Math.random() * 0.6);
-            const light = new THREE.PointLight(0xffa233, isBroken ? 0 : baseIntensity, 8.0);
-            light.position.set(0, -0.34, 0.37);
-            grp.add(light);
+            let light = null;
+            if (!isBroken) {
+                light = new THREE.PointLight(0xffa233, baseIntensity, 8.0);
+                light.position.set(0, -0.34, 0.37);
+                grp.add(light);
+            }
 
             grp.userData = {
                 type: 'wall_lamp',
@@ -4062,7 +4076,7 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
                     }
                 }
 
-                d.light.intensity = intensity;
+                if (d.light) d.light.intensity = intensity;
                 d.bulbMesh.material.emissiveIntensity = (intensity / d.baseIntensity) * 0.85;
             }
         }
@@ -4142,7 +4156,7 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
 
         // --- REDISEÑO DEL MONSTRUO: THE HOLLOW STALKER ---
         function createMonsterMesh() {
-            const glbMon = cloneNormalizedGLB('monster', 2.35, 'ground');
+            const glbMon = cloneNormalizedGLB('monster', 3.45, 'ground');
             if (glbMon) {
                 const grp = glbMon.group;
                 // Oscurecer texturas del monstruo una sola vez para que se mimetice con la oscuridad del búnker
@@ -4161,8 +4175,8 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
                         });
                     }
                 });
-                const monsterLight = new THREE.PointLight(0xff0000, 1.1, 6.0);
-                monsterLight.position.set(0, 1.6, 0.35);
+                const monsterLight = new THREE.PointLight(0xff0000, 1.1, 6.5);
+                monsterLight.position.set(0, 2.3, 0.45);
                 grp.add(monsterLight);
 
                 const mixer = new THREE.AnimationMixer(glbMon.root);
@@ -4399,8 +4413,9 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
                 // Orientar el eje +Y (lente) de flashlight.glb hacia adelante (-Z)
                 glbHandFlash.root.rotation.x = -Math.PI / 2;
                 flashModel.add(glbHandFlash.group);
-                flashLens = new THREE.Mesh(new THREE.CircleGeometry(0.045, 12), new THREE.MeshBasicMaterial({color: 0xfff8cc}));
-                flashLens.position.z = -0.172;
+                flashLens = new THREE.Mesh(new THREE.CircleGeometry(0.031, 12), new THREE.MeshBasicMaterial({color: 0xfff8cc}));
+                flashLens.position.set(0, 0, -0.166);
+                flashLens.rotation.y = Math.PI;
                 flashModel.add(flashLens);
             } else {
                 const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.25, 8), new THREE.MeshStandardMaterial({color: 0x222222, roughness: 0.8}));
