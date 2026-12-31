@@ -3794,7 +3794,7 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
                 ceilingBulbs = wallLights;
                 keysHeld = { red: false, blue: false, green: false }; 
                 document.getElementById('battery-count').innerText = `[${batteryCount}]`; 
-                isFirstPerson = false;
+                // Conservar la perspectiva elegida por el jugador (1ª o 3ª persona) entre pisos
                 particleSystem = null; 
 
                 updateKeyHUD();
@@ -4493,12 +4493,20 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
             window.flashVolumetricCone.position.set(0, 0, -0.15);
             window.flashVolumetricCone.visible = false;
             flashModel.add(window.flashVolumetricCone);
-            // En 3ª persona, la linterna va físicamente sujeta en la mano derecha del personaje
-            if (playerBodyGroup && playerBodyGroup.userData.limbs && playerBodyGroup.userData.limbs.rightHand) {
+            // Respetar la perspectiva actual (1ª o 3ª persona) al crear el jugador en cada piso
+            if (isFirstPerson) {
+                if (playerBodyGroup) playerBodyGroup.visible = false;
+                camera.position.set(0, 0, 0);
+                playerPivot.add(flashModel);
+                flashModel.position.set(0.20, -0.24, -0.45);
+                flashModel.rotation.set(0, 0, 0);
+            } else if (playerBodyGroup && playerBodyGroup.userData.limbs && playerBodyGroup.userData.limbs.rightHand) {
+                playerBodyGroup.visible = true;
                 playerBodyGroup.userData.limbs.rightHand.add(flashModel);
                 flashModel.position.set(0, -0.02, -0.05);
                 flashModel.rotation.set(-Math.PI / 2 + 0.16, 0, 0);
             } else if (playerBodyGroup) {
+                playerBodyGroup.visible = true;
                 playerBodyGroup.add(flashModel);
                 flashModel.position.set(0.32, 1.15, -0.35);
                 flashModel.rotation.set(0, 0, 0);
