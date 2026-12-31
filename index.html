@@ -2046,59 +2046,37 @@
         }
 
         function initMaterials() {
-            // 1. Materiales PBR 1K reales (Poly Haven: Wet Mossy Concrete Wall + Damaged Concrete Floor)
-            const texLoader = new THREE.TextureLoader();
-            const maxAniso = (renderer && renderer.capabilities) ? Math.min(8, renderer.capabilities.getMaxAnisotropy()) : 4;
-            const loadPBRTex = (path, repX, repY, isColor) => {
-                const t = texLoader.load(path);
-                t.wrapS = THREE.RepeatWrapping;
-                t.wrapT = THREE.RepeatWrapping;
-                t.repeat.set(repX, repY);
-                t.anisotropy = maxAniso;
-                t._sharedTex = true;
-                if (isColor) t.encoding = THREE.sRGBEncoding;
-                return t;
-            };
-
-            const wallDiff = loadPBRTex('assets/textures/wet_mossy_concrete_wall_diff_1k.jpg', 1.5, 1.85, true);
-            const wallNorm = loadPBRTex('assets/textures/wet_mossy_concrete_wall_nor_gl_1k.jpg', 1.5, 1.85, false);
-            const wallRough = loadPBRTex('assets/textures/wet_mossy_concrete_wall_rough_1k.jpg', 1.5, 1.85, false);
-
-            const floorDiff = loadPBRTex('assets/textures/concrete_floor_damaged_01_diff_1k.jpg', mazeSize, mazeSize, true);
-            const floorNorm = loadPBRTex('assets/textures/concrete_floor_damaged_01_nor_gl_1k.jpg', mazeSize, mazeSize, false);
-            const floorRough = loadPBRTex('assets/textures/concrete_floor_damaged_01_rough_1k.jpg', mazeSize, mazeSize, false);
-
+            // 1. Materiales PBR AAA (concreto húmedo industrial + suelo con charcos reflectantes)
+            const wallPBR = createAAAWallPBR();
+            const floorPBR = createAAAFloorPBR();
+            [wallPBR.map, wallPBR.bumpMap, wallPBR.roughnessMap, floorPBR.map, floorPBR.bumpMap, floorPBR.roughnessMap].forEach(t => {
+                if (t) t._sharedTex = true;
+            });
             const texCeiling = createTexture('#1d1f24', 50);
             if (texCeiling) {
                 texCeiling.repeat.set(mazeSize/2, mazeSize/2);
                 texCeiling.wrapS = THREE.RepeatWrapping;
                 texCeiling.wrapT = THREE.RepeatWrapping;
+                texCeiling._sharedTex = true;
             }
 
             matWall = new THREE.MeshStandardMaterial({
-                map: wallDiff,
-                normalMap: wallNorm,
-                normalScale: new THREE.Vector2(1.25, 1.25),
-                roughnessMap: wallRough,
-                roughness: 0.92,
-                metalness: 0.06
+                map: wallPBR.map,
+                bumpMap: wallPBR.bumpMap,
+                bumpScale: 0.08,
+                roughnessMap: wallPBR.roughnessMap,
+                roughness: 0.9,
+                metalness: 0.08
             });
             matFloor = new THREE.MeshStandardMaterial({
-                map: floorDiff,
-                normalMap: floorNorm,
-                normalScale: new THREE.Vector2(1.15, 1.15),
-                roughnessMap: floorRough,
-                roughness: 0.95,
-                metalness: 0.14
+                map: floorPBR.map,
+                bumpMap: floorPBR.bumpMap,
+                bumpScale: 0.14,
+                roughnessMap: floorPBR.roughnessMap,
+                roughness: 0.98,
+                metalness: 0.16
             });
-            window.matFloorTileUpper = new THREE.MeshStandardMaterial({
-                map: loadPBRTex('assets/textures/concrete_floor_damaged_01_diff_1k.jpg', 1.4, 1.4, true),
-                normalMap: loadPBRTex('assets/textures/concrete_floor_damaged_01_nor_gl_1k.jpg', 1.4, 1.4, false),
-                normalScale: new THREE.Vector2(1.15, 1.15),
-                roughnessMap: loadPBRTex('assets/textures/concrete_floor_damaged_01_rough_1k.jpg', 1.4, 1.4, false),
-                roughness: 0.95,
-                metalness: 0.14
-            });
+            window.matFloorTileUpper = matFloor;
             matCeiling = new THREE.MeshStandardMaterial({
                 map: texCeiling,
                 roughness: 0.95,
@@ -3646,13 +3624,14 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
             for(let x=0; x<mazeSize; x++) {
                 wallColors[x] = [];
                 for(let z=0; z<mazeSize; z++) {
-                    // Tinte sutil que preserva los colores naturales del concreto húmedo/musgoso 1K
-                    const baseTone = new THREE.Color(floorIdx === 0 ? 0xb8b8b2 : 0x9eb0c2);
-                    const variance = (Math.random() * 0.22) - 0.11;
+                    const baseDark = new THREE.Color(floorIdx === 0 ? 0x554433 : 0x334455);
+                    let variance = (Math.random() * 0.4) - 0.2;
+                    if(Math.random() > 0.8) variance -= 0.3;
+                    const isReddish = Math.random() > 0.9;
                     wallColors[x][z] = new THREE.Color().setRGB(
-                        Math.max(0.45, Math.min(1.0, baseTone.r + variance)),
-                        Math.max(0.45, Math.min(1.0, baseTone.g + variance)),
-                        Math.max(0.45, Math.min(1.0, baseTone.b + variance))
+                        Math.max(0.08, baseDark.r + variance + (isReddish ? 0.25 : 0)), 
+                        Math.max(0.08, baseDark.g + variance - (isReddish ? 0.08 : 0)), 
+                        Math.max(0.08, baseDark.b + variance - (isReddish ? 0.08 : 0))
                     );
                 }
             }
@@ -3666,11 +3645,9 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
             // Suelo del piso
             if (floorIdx === 0) {
                 const floorGeo = new THREE.PlaneGeometry(mazeSize*WALL_SIZE, mazeSize*WALL_SIZE, mazeSize*2, mazeSize*2);
-                const floorRep = mazeSize * 1.15;
-                if(matFloor.map) matFloor.map.repeat.set(floorRep, floorRep);
-                if(matFloor.normalMap) matFloor.normalMap.repeat.set(floorRep, floorRep);
-                if(matFloor.bumpMap) matFloor.bumpMap.repeat.set(floorRep, floorRep);
-                if(matFloor.roughnessMap) matFloor.roughnessMap.repeat.set(floorRep, floorRep);
+                if(matFloor.map) matFloor.map.repeat.set(mazeSize/4, mazeSize/4);
+                if(matFloor.bumpMap) matFloor.bumpMap.repeat.set(mazeSize/4, mazeSize/4);
+                if(matFloor.roughnessMap) matFloor.roughnessMap.repeat.set(mazeSize/4, mazeSize/4);
                 const floor = new THREE.Mesh(floorGeo, matFloor);
                 floor.receiveShadow = true;
                 floor.rotation.x = -Math.PI/2;
