@@ -734,6 +734,7 @@
                 if (child.isMesh) {
                     child.castShadow = true;
                     child.receiveShadow = true;
+                    if (child.isSkinnedMesh) child.frustumCulled = false;
                     if (child.material && tintColor !== null) {
                         const mats = Array.isArray(child.material) ? child.material : [child.material];
                         mats.forEach(m => {
@@ -4314,7 +4315,27 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
         // --- REDISEÑO DEL MONSTRUO: THE HOLLOW STALKER ---
         function createMonsterMesh(modelKey = 'monster') {
             const isGhost = (modelKey === 'monster_ghost');
-            const glbMon = cloneNormalizedGLB(modelKey, isGhost ? 2.95 : 3.45, 'ground') || cloneNormalizedGLB('monster', 3.45, 'ground');
+            let glbMon = null;
+            if (isGhost && glbCache['monster_ghost'] && glbCache['monster_ghost'].scene) {
+                // monster_ghost.glb tiene Armature a escala 0.01 (Mixamo) con altura evaluada real de 0.92m y pies en y=0;
+                // escalar directo a 3.15 da ~2.90m exactos sin el fallo de Box3 sobre SkinnedMesh sin deformar
+                const entry = glbCache['monster_ghost'];
+                const cloned = THREE.SkeletonUtils ? THREE.SkeletonUtils.clone(entry.scene) : entry.scene.clone(true);
+                cloned.scale.setScalar(3.15);
+                cloned.position.set(0, 0.04, 0);
+                cloned.traverse(c => {
+                    if (c.isMesh) {
+                        c.castShadow = true;
+                        c.receiveShadow = true;
+                        c.frustumCulled = false;
+                    }
+                });
+                const wrapper = new THREE.Group();
+                wrapper.add(cloned);
+                glbMon = { group: wrapper, root: cloned, animations: entry.animations || [] };
+            } else {
+                glbMon = cloneNormalizedGLB('monster', 3.45, 'ground');
+            }
             if (glbMon) {
                 const grp = glbMon.group;
                 // Oscurecer texturas del monstruo una sola vez para que se mimetice con la oscuridad del búnker
@@ -4323,7 +4344,7 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
                         const mats = Array.isArray(c.material) ? c.material : [c.material];
                         mats.forEach(mat => {
                             if (!mat.userData || !mat.userData._radalDarkened) {
-                                if (mat.color) mat.color.multiplyScalar(isGhost ? 0.68 : 0.58);
+                                if (mat.color) mat.color.multiplyScalar(isGhost ? 0.62 : 0.58);
                                 if (mat.emissive && mat.emissive.getHex() !== 0) mat.emissive.multiplyScalar(0.7);
                                 if (mat.roughness !== undefined) mat.roughness = Math.max(mat.roughness, 0.72);
                                 mat.userData = mat.userData || {};
@@ -4333,7 +4354,7 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
                         });
                     }
                 });
-                const monsterLight = new THREE.PointLight(isGhost ? 0x990022 : 0xff0000, 1.1, 6.5);
+                const monsterLight = new THREE.PointLight(isGhost ? 0xcc2244 : 0xff0000, 1.1, 6.5);
                 monsterLight.position.set(0, isGhost ? 2.0 : 2.3, 0.45);
                 grp.add(monsterLight);
 
