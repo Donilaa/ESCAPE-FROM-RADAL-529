@@ -2566,7 +2566,7 @@
                     if(keys.hasOwnProperty(k)) keys[k] = true;
                     if(e.key === 'Shift') keys.shift = true;
                     if (e.code === 'Space' || e.key === ' ') specKeyUp = true;
-                    if (k === 'q') specKeyDown = true;
+                    if (k === 'q' || k === 'x') specKeyDown = true;
 
                     // Toggle FREE CAM en modo espectador al morir
                     if (mpActive && mpSpectating && mpSpectateDead && k === 'f') {
@@ -2591,10 +2591,17 @@
                                 hasFlashlight = true; isFlashlightOn = true;
                                 setMeshesVisibleOnly(flashModel, true);
                             }
-                            showMessage('GOD MODE: ACTIVADO (INMORTAL + ENERGÍA/BATERÍA INF.)');
+                            showMessage('GOD MODE: ON (INMORTAL · TECLA N PARA NOCLIP)');
                         } else {
-                            showMessage('GOD MODE: DESACTIVADO');
+                            window.noclipEnabled = false;
+                            showMessage('GOD MODE: OFF');
                         }
+                    }
+                    if (k === 'n' && window.isTestModeSession && window.godModeEnabled && isGameActive && !isPaused) {
+                        window.noclipEnabled = !window.noclipEnabled;
+                        showMessage(window.noclipEnabled
+                            ? 'NOCLIP: ON (WASD VOLAR · ESPACIO/X SUBIR-BAJAR · SHIFT RÁPIDO)'
+                            : 'NOCLIP: OFF');
                     }
                     if (k === 'q') { dropFlashlight(); }
                     if (k === 'c') { dropBattery(); }
@@ -2628,7 +2635,7 @@
                     if(keys.hasOwnProperty(k)) keys[k] = false; 
                     if(e.key === 'Shift') keys.shift = false; 
                     if (e.code === 'Space' || e.key === ' ') specKeyUp = false;
-                    if (k === 'q') specKeyDown = false;
+                    if (k === 'q' || k === 'x') specKeyDown = false;
                 });
                 
 
@@ -5401,28 +5408,45 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
                 stamBar.style.boxShadow = 'inset 0 0 10px rgba(0, 255, 255, 0.5)';
             }
 
-            // --- FÍSICA VERTICAL Y ESCALERA INDUSTRIAL ---
-            if (numFloors > 1 && staircaseData) {
-                const sPosX = staircaseData.x * WALL_SIZE;
-                const minZ = Math.min(staircaseData.zStart, staircaseData.zEnd) * WALL_SIZE - (WALL_SIZE * 0.45);
-                const maxZ = Math.max(staircaseData.zStart, staircaseData.zEnd) * WALL_SIZE + (WALL_SIZE * 0.45);
-                const inStairX = Math.abs(player.position.x - sPosX) < (WALL_SIZE * 0.45);
-                const inStairZ = (player.position.z >= minZ && player.position.z <= maxZ);
+            // --- FÍSICA VERTICAL Y ESCALERA INDUSTRIAL (Saltada si NOCLIP está activo en God Mode) ---
+            const isNoclipActive = Boolean(window.godModeEnabled && window.noclipEnabled && isGameActive && !isPaused && !mpSpectating);
+            if (!isNoclipActive) {
+                if (numFloors > 1 && staircaseData) {
+                    const sPosX = staircaseData.x * WALL_SIZE;
+                    const minZ = Math.min(staircaseData.zStart, staircaseData.zEnd) * WALL_SIZE - (WALL_SIZE * 0.45);
+                    const maxZ = Math.max(staircaseData.zStart, staircaseData.zEnd) * WALL_SIZE + (WALL_SIZE * 0.45);
+                    const inStairX = Math.abs(player.position.x - sPosX) < (WALL_SIZE * 0.45);
+                    const inStairZ = (player.position.z >= minZ && player.position.z <= maxZ);
 
-                if (inStairX && inStairZ) {
-                    const prog = (player.position.z - minZ) / (maxZ - minZ);
-                    const targetY = THREE.MathUtils.clamp(prog * FLOOR_HEIGHT, 0, FLOOR_HEIGHT);
-                    player.position.y += (targetY - player.position.y) * 0.25;
+                    if (inStairX && inStairZ) {
+                        const prog = (player.position.z - minZ) / (maxZ - minZ);
+                        const targetY = THREE.MathUtils.clamp(prog * FLOOR_HEIGHT, 0, FLOOR_HEIGHT);
+                        player.position.y += (targetY - player.position.y) * 0.25;
+                    } else {
+                        const targetFloorY = (player.position.y > (FLOOR_HEIGHT * 0.5)) ? FLOOR_HEIGHT : 0.0;
+                        player.position.y += (targetFloorY - player.position.y) * 0.2;
+                    }
                 } else {
-                    const targetFloorY = (player.position.y > (FLOOR_HEIGHT * 0.5)) ? FLOOR_HEIGHT : 0.0;
-                    player.position.y += (targetFloorY - player.position.y) * 0.2;
+                    player.position.y += (0.0 - player.position.y) * 0.2;
                 }
-            } else {
-                player.position.y += (0.0 - player.position.y) * 0.2;
+            }
+
+            if (isNoclipActive) {
+                const ncSpeed = (keys.shift ? 15.0 : 7.5) * dt;
+                const ncFwd = new THREE.Vector3(0, 0, -1);
+                if (playerPivot) ncFwd.applyAxisAngle(new THREE.Vector3(1, 0, 0), playerPivot.rotation.x);
+                ncFwd.applyAxisAngle(new THREE.Vector3(0, 1, 0), player.rotation.y);
+                const ncRight = new THREE.Vector3(1, 0, 0).applyAxisAngle(new THREE.Vector3(0, 1, 0), player.rotation.y);
+                if (keys.w) player.position.addScaledVector(ncFwd, ncSpeed);
+                if (keys.s) player.position.addScaledVector(ncFwd, -ncSpeed);
+                if (keys.d) player.position.addScaledVector(ncRight, ncSpeed);
+                if (keys.a) player.position.addScaledVector(ncRight, -ncSpeed);
+                if (specKeyUp) player.position.y += ncSpeed * 0.85;
+                if (specKeyDown) player.position.y -= ncSpeed * 0.85;
             }
 
             const dir = new THREE.Vector3();
-            if (isGameActive && !isPaused && !mpSpectating) {
+            if (isGameActive && !isPaused && !mpSpectating && !isNoclipActive) {
                 if(keys.w) dir.z = -1; if(keys.s) dir.z = 1; if(keys.a) dir.x = -1; if(keys.d) dir.x = 1;
             }
             const now = Date.now();
