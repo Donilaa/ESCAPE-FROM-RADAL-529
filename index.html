@@ -1303,16 +1303,23 @@
             const grp = buildAAASurvivorMesh(0x13384a, 0x00e5ff);
 
             const flashGrp = new THREE.Group();
-            const fBody = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.036, 0.26, 8), new THREE.MeshStandardMaterial({ color: 0x1c1c1c, metalness: 0.7 }));
-            fBody.rotation.x = Math.PI / 2;
+            const glbRemoteFlash = cloneNormalizedGLB('flashlight', 0.34, 'center');
+            if (glbRemoteFlash) {
+                glbRemoteFlash.root.rotation.x = -Math.PI / 2;
+                flashGrp.add(glbRemoteFlash.group);
+            } else {
+                const fBody = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.036, 0.26, 8), new THREE.MeshStandardMaterial({ color: 0x1c1c1c, metalness: 0.7 }));
+                fBody.rotation.x = Math.PI / 2;
+                flashGrp.add(fBody);
+            }
             const fLens = new THREE.Mesh(new THREE.CircleGeometry(0.042, 10), new THREE.MeshBasicMaterial({ color: 0xfff8cc }));
-            fLens.position.set(0, 0, -0.135);
+            fLens.position.set(0, 0, -0.172);
             fLens.rotation.y = Math.PI;
             fLens.visible = false;
             const spot = new THREE.SpotLight(0xfff4dd, 0, 26, Math.PI / 4.2, 0.55, 1.2);
-            spot.position.set(0, 0.06, -0.15);
+            spot.position.set(0, 0.06, -0.18);
             spot.target.position.set(0, 0.06, -8);
-            flashGrp.add(fBody, fLens, spot, spot.target);
+            flashGrp.add(fLens, spot, spot.target);
             if (grp.userData.limbs && grp.userData.limbs.rightHand) {
                 flashGrp.position.set(0, -0.04, 0);
                 flashGrp.rotation.x = -Math.PI / 2;
@@ -1494,8 +1501,10 @@
                 // Desaparición física sincronizada de linternas, pilas y objetos
                 for (let i = objects.length - 1; i >= 0; i--) {
                     if (objects[i] && !objects[i].userData.collected && objects[i].userData.netId === data.netId) {
-                        if (mpSpectating && mpSpectateDead && player.position.distanceTo(objects[i].position) < 12) {
-                            playSound('item');
+                        if (mpSpectating && mpSpectateDead && !mpSpectateFreeCam && mpSpectateTargetId && remotePlayers[mpSpectateTargetId]) {
+                            if (remotePlayers[mpSpectateTargetId].group.position.distanceTo(objects[i].position) < 4.5) {
+                                playSound('item');
+                            }
                         }
                         collectObject(objects[i], i);
                         break;
@@ -2913,8 +2922,15 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
 
         let matRottenWoodGlobal = null;
         function createCrate(x, z, floorIdx = 0) {
-            const glbCrate = cloneNormalizedGLB('crate', 1.35, 'ground');
+            const crateSizes = [0.85, 1.15, 1.45, 1.75];
+            const chosenSize = crateSizes[Math.floor(Math.random() * crateSizes.length)];
+            const glbCrate = cloneNormalizedGLB('crate', chosenSize, 'ground');
             if (glbCrate) {
+                glbCrate.group.scale.set(
+                    0.9 + Math.random() * 0.22,
+                    0.88 + Math.random() * 0.26,
+                    0.9 + Math.random() * 0.22
+                );
                 const offX = (Math.random() - 0.5) * 0.5;
                 const offZ = (Math.random() - 0.5) * 0.5;
                 glbCrate.group.position.set(x*WALL_SIZE + offX, floorIdx * FLOOR_HEIGHT, z*WALL_SIZE + offZ);
@@ -3207,14 +3223,15 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
                 blackVoid.position.set(0, 1.28, -0.025);
                 grp.add(blackVoid);
 
+                const brightColor = (color === 'red') ? 0xff2222 : (color === 'blue') ? 0x2288ff : 0x22dd44;
                 const led = new THREE.Mesh(
-                    new THREE.BoxGeometry(0.36, 0.10, 0.12),
-                    new THREE.MeshBasicMaterial({ color: horrorColor })
+                    new THREE.BoxGeometry(0.42, 0.12, 0.14),
+                    new THREE.MeshBasicMaterial({ color: brightColor })
                 );
                 led.position.set(0, 2.55, 0.14);
                 grp.add(led);
-                const light = new THREE.PointLight(horrorColor, 1.1, 4.0);
-                light.position.set(0, 1.6, 0.55);
+                const light = new THREE.PointLight(brightColor, 2.0, 6.5);
+                light.position.set(0, 1.8, 0.65);
                 grp.add(light);
 
                 const currentGrid = (numFloors > 1) ? mazeGrid[floorIdx] : mazeGrid;
@@ -3662,8 +3679,8 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
                         }
                     } 
                     else {
-                        // Pasillo: Suelo en el Piso 1
-                        if (floorIdx === 1 && !isStairUpperExit) {
+                        // Pasillo: Suelo en el Piso 1 (dejando abierto todo el hueco de la escalera)
+                        if (floorIdx === 1 && !isStairLowerHole) {
                             const fl = new THREE.Mesh(floorTileGeo, matFloor.clone());
                             fl.position.set(x*WALL_SIZE, baseY, z*WALL_SIZE);
                             fl.rotation.x = -Math.PI / 2;
@@ -3705,14 +3722,19 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
                 const grid0 = generateSingleMaze(mazeSize);
                 const grid1 = generateSingleMaze(mazeSize);
 
-                const cx = (Math.floor(mazeSize / 2) | 1);
-                const cz = (Math.floor(mazeSize / 2) | 1);
+                const cx = Math.max(3, Math.min(mazeSize - 4, (Math.floor(mazeSize / 2) | 1)));
+                const cz = Math.max(3, Math.min(mazeSize - 4, (Math.floor(mazeSize / 2) | 1)));
                 
+                // Hueco de escalera y accesos garantizados (entrada inferior en cz-1, salida superior en cz+2)
                 grid0[cx][cz] = 0; grid0[cx][cz + 1] = 0;
+                grid0[cx][cz - 1] = 0;
+                if (grid0[cx - 1]) grid0[cx - 1][cz - 1] = 0;
+                if (grid0[cx + 1]) grid0[cx + 1][cz - 1] = 0;
+
                 grid1[cx][cz] = 0; grid1[cx][cz + 1] = 0;
-                
-                if (grid0[cx - 1]) grid0[cx - 1][cz] = 0;
-                if (grid1[cx + 1]) grid1[cx + 1][cz + 1] = 0;
+                grid1[cx][cz + 2] = 0;
+                if (grid1[cx - 1]) grid1[cx - 1][cz + 2] = 0;
+                if (grid1[cx + 1]) grid1[cx + 1][cz + 2] = 0;
 
                 staircaseData = { x: cx, zStart: cz, zEnd: cz + 1, yStart: 0, yEnd: FLOOR_HEIGHT };
                 mazeGrid = [grid0, grid1];
@@ -4069,10 +4091,10 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
                 stringer.rotation.x = (zStart < zEnd ? -1 : 1) * angle;
                 stairsGrp.add(stringer);
 
-                // Barandillas de seguridad
+                // Barandillas de seguridad (CylinderGeometry es vertical en Y, rotamos PI/2 para alinear con la rampa)
                 const rail = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, stringerLen), matHazard);
                 rail.position.set(posX + side * 1.1, yStart + heightY / 2 + 1.1, posZ);
-                rail.rotation.x = (zStart < zEnd ? -1 : 1) * angle;
+                rail.rotation.x = Math.PI / 2 + (zStart < zEnd ? -1 : 1) * angle;
                 stairsGrp.add(rail);
 
                 // Postes verticales de barandilla
@@ -4368,18 +4390,23 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
             playerPivot.add(camera); 
             
             flashModel = new THREE.Group();
-            
-            // CAMBIO 2: Oscurecer también la linterna
-            const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.25, 8), new THREE.MeshStandardMaterial({color: 0x222222, roughness: 0.8}));
-            handle.rotation.x = Math.PI/2; handle.position.z = 0.125;
-            
-            const head = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.05, 0.08, 12), new THREE.MeshStandardMaterial({color: 0x111111, metalness: 0.7, roughness: 0.3}));
-            head.rotation.x = Math.PI/2; head.position.z = -0.04;
-            
-            flashLens = new THREE.Mesh(new THREE.CircleGeometry(0.05, 12), new THREE.MeshBasicMaterial({color: 0xffffff}));
-            flashLens.position.z = -0.081;
-            
-            flashModel.add(handle, head, flashLens);
+            const glbHandFlash = cloneNormalizedGLB('flashlight', 0.34, 'center');
+            if (glbHandFlash) {
+                // Orientar el eje +Y (lente) de flashlight.glb hacia adelante (-Z)
+                glbHandFlash.root.rotation.x = -Math.PI / 2;
+                flashModel.add(glbHandFlash.group);
+                flashLens = new THREE.Mesh(new THREE.CircleGeometry(0.045, 12), new THREE.MeshBasicMaterial({color: 0xfff8cc}));
+                flashLens.position.z = -0.172;
+                flashModel.add(flashLens);
+            } else {
+                const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.25, 8), new THREE.MeshStandardMaterial({color: 0x222222, roughness: 0.8}));
+                handle.rotation.x = Math.PI/2; handle.position.z = 0.125;
+                const head = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.05, 0.08, 12), new THREE.MeshStandardMaterial({color: 0x111111, metalness: 0.7, roughness: 0.3}));
+                head.rotation.x = Math.PI/2; head.position.z = -0.04;
+                flashLens = new THREE.Mesh(new THREE.CircleGeometry(0.05, 12), new THREE.MeshBasicMaterial({color: 0xffffff}));
+                flashLens.position.z = -0.081;
+                flashModel.add(handle, head, flashLens);
+            }
             flashModel.position.set(0.6, -0.5, 0.5); 
 
             flashlight = new THREE.SpotLight(0xfff1d6, 2.5, 26, Math.PI/4.6, 0.65, 1.3);
@@ -4544,12 +4571,12 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
             // Check center
             if(checkWallCollision(pos)) return true;
             
-            // Check small radius (padding) for 1st person no-clip
+            // Check small radius (padding) preserving pos.y so upper floors collide with mazeGrid[1], NOT mazeGrid[0]!
             const padding = 0.3;
-            if(checkWallCollision({x: pos.x + padding, z: pos.z})) return true;
-            if(checkWallCollision({x: pos.x - padding, z: pos.z})) return true;
-            if(checkWallCollision({x: pos.x, z: pos.z + padding})) return true;
-            if(checkWallCollision({x: pos.x, z: pos.z - padding})) return true;
+            if(checkWallCollision({x: pos.x + padding, y: pos.y, z: pos.z})) return true;
+            if(checkWallCollision({x: pos.x - padding, y: pos.y, z: pos.z})) return true;
+            if(checkWallCollision({x: pos.x, y: pos.y, z: pos.z + padding})) return true;
+            if(checkWallCollision({x: pos.x, y: pos.y, z: pos.z - padding})) return true;
             
             return false;
         }
@@ -4605,7 +4632,8 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
         function onResize() { camera.aspect = window.innerWidth / window.innerHeight; camera.updateProjectionMatrix(); renderer.setSize(window.innerWidth, window.innerHeight); }
 
         function playSound(type, param) {
-            if(!audioCtx || (!isGameActive && type !== 'scream' && type !== 'unlock' && type !== 'open' && type !== 'locked')) return;
+            const canPlayLocalAudio = isGameActive || (mpActive && mpSpectating && mpSpectateDead);
+            if(!audioCtx || (!canPlayLocalAudio && type !== 'scream' && type !== 'unlock' && type !== 'open' && type !== 'locked')) return;
     
             try {
                 const now = audioCtx.currentTime;
@@ -5051,17 +5079,23 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
             
 
             // --- LÓGICA DE CORAZÓN: PÁNICO EXTREMO V2 ---
-    
-            // 1. Buscar al monstruo más cercano
+            // En modo espectador siguiendo a un jugador, los sonidos locales se calculan desde el jugador espectado
+            const spectatedAudioRp = (mpActive && mpSpectating && mpSpectateDead && !mpSpectateFreeCam && mpSpectateTargetId && remotePlayers[mpSpectateTargetId] && remotePlayers[mpSpectateTargetId].alive)
+                ? remotePlayers[mpSpectateTargetId]
+                : null;
+            const audioRefPos = spectatedAudioRp ? spectatedAudioRp.group.position : player.position;
+            const shouldHearPersonalAudio = (isGameActive && !mpSpectating) || Boolean(spectatedAudioRp);
+
+            // 1. Buscar al monstruo más cercano respecto al jugador activo o al espectado
             let heartDist = 999;
             monsters.forEach(m => {
-                const d = player.position.distanceTo(m.position);
+                const d = audioRefPos.distanceTo(m.position);
                 if(d < heartDist) heartDist = d;
             });
 
             const HEAR_RANGE = 20.0; 
 
-            if (heartDist < HEAR_RANGE && (isGameActive || (mpActive && mpSpectating && mpSpectateDead))) {
+            if (heartDist < HEAR_RANGE && shouldHearPersonalAudio) {
                 
                 let intensity = 1.0 - (heartDist / HEAR_RANGE);
                 intensity = Math.max(0, Math.min(1, intensity));
@@ -5420,21 +5454,22 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
 
             // --- EFECTOS GLOBALES DE PELIGRO Y AUDIO (Ejecutados una sola vez fuera del bucle de monstruos) ---
             const STATIC_RANGE = 15.0;
-            const aliveForAudio = (isGameActive && !mpSpectating) || (mpActive && mpSpectating && mpSpectateDead);
+            const aliveForAudio = shouldHearPersonalAudio;
+            const audioClosest = spectatedAudioRp ? heartDist : closest;
             let staticIntensity = 0;
-            if (aliveForAudio && closest < STATIC_RANGE) {
-                staticIntensity = 1.0 - (closest / STATIC_RANGE);
-                if(closest < 5.0) staticIntensity = 1.0; 
+            if (aliveForAudio && audioClosest < STATIC_RANGE) {
+                staticIntensity = 1.0 - (audioClosest / STATIC_RANGE);
+                if(audioClosest < 5.0) staticIntensity = 1.0; 
             }
             const noiseDiv = domStaticNoise || document.getElementById('static-noise');
             if(noiseDiv) noiseDiv.style.opacity = Math.min(0.95, staticIntensity);
 
             if(masterFilter && droneGain && audioCtx) {
-                if (aliveForAudio && closest < 15.0) {
-                    const muffledFreq = 200 + (closest / 15.0) * 20000;
+                if (aliveForAudio && audioClosest < 15.0) {
+                    const muffledFreq = 200 + (audioClosest / 15.0) * 20000;
                     masterFilter.frequency.setTargetAtTime(muffledFreq, audioCtx.currentTime, 0.1);
 
-                    let intensity = 1.0 - (closest / 15.0);
+                    let intensity = 1.0 - (audioClosest / 15.0);
                     intensity = Math.pow(intensity, 2);
                     droneGain.gain.setTargetAtTime(intensity * 0.6, audioCtx.currentTime, 0.1);
                     droneOsc.frequency.setTargetAtTime(40 + (intensity * 20), audioCtx.currentTime, 0.1);
@@ -5447,7 +5482,7 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
             }
 
             const dangerEl = domDangerOverlay || document.getElementById('danger-overlay');
-            if(dangerEl) dangerEl.style.opacity = (aliveForAudio && closest < 8) ? (8 - closest) / 8 : 0;
+            if(dangerEl) dangerEl.style.opacity = (aliveForAudio && audioClosest < 8) ? (8 - audioClosest) / 8 : 0;
 
             // --- SINCRONIZACIÓN MULTIJUGADOR EN TIEMPO REAL ---
             if (mpActive) {
