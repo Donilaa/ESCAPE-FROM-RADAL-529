@@ -798,30 +798,49 @@
                             if (openDup && openDup.parent) openDup.parent.remove(openDup);
                         }
                         if (name === 'trash' && gltf.scene) {
-                            // Extraer cada uno de los ~101 props individuales del pack trash.glb normalizados al suelo
+                            // Extraer cada prop individual de trash.glb con altura exacta por vértice (cero clipping con el piso)
+                            // y generar variantes caídas de costado para botellas, latas y vasos
                             gltf.scene.updateMatrixWorld(true);
                             const PACK_SCALE = 0.48;
                             const tmpPos = new THREE.Vector3();
                             const tmpQuat = new THREE.Quaternion();
                             const tmpScl = new THREE.Vector3();
+                            const tmpV = new THREE.Vector3();
+                            const tipQuatX = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI / 2);
+
+                            const buildGroundedTrashProto = (geo, mat, quat, scl) => {
+                                const posAttr = geo.attributes && geo.attributes.position;
+                                if (!posAttr || posAttr.count === 0) return null;
+                                let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity, minZ = Infinity, maxZ = -Infinity;
+                                for (let vi = 0; vi < posAttr.count; vi++) {
+                                    tmpV.fromBufferAttribute(posAttr, vi);
+                                    tmpV.multiply(scl).applyQuaternion(quat);
+                                    if (tmpV.x < minX) minX = tmpV.x;
+                                    if (tmpV.x > maxX) maxX = tmpV.x;
+                                    if (tmpV.y < minY) minY = tmpV.y;
+                                    if (tmpV.y > maxY) maxY = tmpV.y;
+                                    if (tmpV.z < minZ) minZ = tmpV.z;
+                                    if (tmpV.z > maxZ) maxZ = tmpV.z;
+                                }
+                                if ((maxX - minX) < 0.01 && (maxY - minY) < 0.01 && (maxZ - minZ) < 0.01) return null;
+
+                                const protoMesh = new THREE.Mesh(geo, mat);
+                                protoMesh.quaternion.copy(quat);
+                                protoMesh.scale.copy(scl);
+                                protoMesh.position.set(-(minX + maxX) * 0.5, -minY + 0.012, -(minZ + maxZ) * 0.5);
+                                protoMesh.castShadow = false;
+                                protoMesh.receiveShadow = true;
+
+                                const wrap = new THREE.Group();
+                                wrap.add(protoMesh);
+                                return wrap;
+                            };
+
                             gltf.scene.traverse(c => {
                                 if (c.isMesh && c.geometry) {
                                     c.matrixWorld.decompose(tmpPos, tmpQuat, tmpScl);
-                                    const protoMesh = new THREE.Mesh(c.geometry, c.material);
-                                    protoMesh.quaternion.copy(tmpQuat);
-                                    protoMesh.scale.copy(tmpScl).multiplyScalar(PACK_SCALE);
-                                    protoMesh.castShadow = false;
-                                    protoMesh.receiveShadow = true;
-                                    protoMesh.updateMatrixWorld(true);
+                                    const finalScl = tmpScl.clone().multiplyScalar(PACK_SCALE);
 
-                                    const b = new THREE.Box3().setFromObject(protoMesh);
-                                    const ctr = new THREE.Vector3();
-                                    b.getCenter(ctr);
-                                    const sz = new THREE.Vector3();
-                                    b.getSize(sz);
-                                    if (sz.x < 0.01 && sz.y < 0.01 && sz.z < 0.01) return;
-
-                                    protoMesh.position.set(-ctr.x, -b.min.y + 0.005, -ctr.z);
                                     c.geometry._sharedGeo = true;
                                     const mats = Array.isArray(c.material) ? c.material : [c.material];
                                     mats.forEach(m => {
@@ -830,9 +849,21 @@
                                             if (m.map) m.map._sharedTex = true;
                                         }
                                     });
-                                    const wrap = new THREE.Group();
-                                    wrap.add(protoMesh);
-                                    window.glbTrashProps.push(wrap);
+
+                                    const upright = buildGroundedTrashProto(c.geometry, c.material, tmpQuat, finalScl);
+                                    if (upright) window.glbTrashProps.push(upright);
+
+                                    // Para botellas, latas y vasos (no aplastados ni tapas), agregar variante caída de costado
+                                    const nm = (c.name || '').toLowerCase();
+                                    const canFall = /(bottle|can_|coffee_cup|soda_cup)/.test(nm) && !/(flat_can|lid|shards)/.test(nm);
+                                    if (canFall) {
+                                        const fallenQuat = tipQuatX.clone().multiply(tmpQuat);
+                                        const fallen = buildGroundedTrashProto(c.geometry, c.material, fallenQuat, finalScl);
+                                        if (fallen) {
+                                            // Agregar 2 copias caídas por cada 1 de pie (~66% caídas, ~33% de pie)
+                                            window.glbTrashProps.push(fallen, fallen);
+                                        }
+                                    }
                                 }
                             });
                         }
@@ -3375,17 +3406,37 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
         }
 
         function createKey(x, z, color, floorIdx = 0) {
-            const horrorColor = getHorrorColor(color);
-            const glbKey = cloneNormalizedGLB('key', 0.55, 'center', horrorColor);
+            const brightKeyColor = (color === 'red') ? 0xff2222 : (color === 'blue') ? 0x2299ff : 0x22ee55;
+            const glbKey = cloneNormalizedGLB('key', 1.05, 'center', brightKeyColor);
             if (glbKey) {
                 const grp = glbKey.group;
-                grp.position.set(x*WALL_SIZE, 1.0 + floorIdx * FLOOR_HEIGHT, z*WALL_SIZE);
-                grp.onBeforeRender = function() { this.rotation.y += 0.025; };
-                grp.add(new THREE.PointLight(horrorColor, 1.0, 4.5));
-                grp.userData = { type: 'key', color: color };
+                // Inclinación icónica estilo GTA San Andreas para máxima visibilidad al girar
+                glbKey.root.rotation.z = 0.42;
+                const baseY = 1.15 + floorIdx * FLOOR_HEIGHT;
+                grp.position.set(x * WALL_SIZE, baseY, z * WALL_SIZE);
+                grp.add(new THREE.PointLight(brightKeyColor, 2.2, 6.5));
+
+                // Aro luminoso sutil en el suelo estilo pickup clásico
+                const haloRing = new THREE.Mesh(
+                    new THREE.RingGeometry(0.32, 0.48, 20),
+                    new THREE.MeshBasicMaterial({
+                        color: brightKeyColor,
+                        transparent: true,
+                        opacity: 0.45,
+                        side: THREE.DoubleSide,
+                        blending: THREE.AdditiveBlending,
+                        depthWrite: false
+                    })
+                );
+                haloRing.rotation.x = -Math.PI / 2;
+                haloRing.position.y = -1.10;
+                grp.add(haloRing);
+
+                grp.userData = { type: 'key', color: color, baseY: baseY, spinKey: true };
                 scene.add(grp); objects.push(grp);
                 return;
             }
+            const horrorColor = getHorrorColor(color);
             const grp = new THREE.Group();
             const matMetal = new THREE.MeshStandardMaterial({
                 color: horrorColor, roughness: 0.22, metalness: 0.92,
@@ -5020,6 +5071,21 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
             updateParticles(delta);
             updateCameraCollision(); // NEW: Call camera collision every frame
             updateCeilingBulbs(time * 0.001);
+
+            // Giro y flotación estilo GTA San Andreas para llaves (y giro suave para pilas)
+            const pickupT = time * 0.001;
+            for (let oi = 0; oi < objects.length; oi++) {
+                const obj = objects[oi];
+                if (!obj || !obj.userData || obj.userData.collected) continue;
+                if (obj.userData.type === 'key') {
+                    obj.rotation.y += delta * 2.4;
+                    if (obj.userData.baseY !== undefined) {
+                        obj.position.y = obj.userData.baseY + Math.sin(pickupT * 3.0) * 0.14;
+                    }
+                } else if (obj.userData.type === 'battery') {
+                    obj.rotation.y += delta * 1.3;
+                }
+            }
             
             // --- Head Wobble Real (1ª y 3ª Persona) + SONIDO DE PASOS ---
             const isMoving = (keys.w || keys.a || keys.s || keys.d) && localCanControl;
