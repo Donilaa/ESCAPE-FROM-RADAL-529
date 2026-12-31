@@ -3392,8 +3392,8 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
                 if (currentGrid[x] && currentGrid[x][z] === 1) {
                     if (currentGrid[x+1] && currentGrid[x+1][z] === 0) { rot = Math.PI/2; offX = WALL_SIZE/2 + 0.08; }
                     else if (currentGrid[x-1] && currentGrid[x-1][z] === 0) { rot = -Math.PI/2; offX = -WALL_SIZE/2 - 0.08; }
-                    else if (currentGrid[x][z+1] && currentGrid[x][z+1] === 0) { rot = 0; offZ = WALL_SIZE/2 + 0.08; }
-                    else { rot = Math.PI; offZ = -WALL_SIZE/2 - 0.08; }
+                    else if (currentGrid[x][z+1] === 0) { rot = 0; offZ = WALL_SIZE/2 + 0.08; }
+                    else if (currentGrid[x][z-1] === 0) { rot = Math.PI; offZ = -WALL_SIZE/2 - 0.08; }
                 }
                 grp.rotation.y = rot;
                 grp.position.set(x*WALL_SIZE + offX, floorIdx * FLOOR_HEIGHT, z*WALL_SIZE + offZ);
@@ -3447,8 +3447,8 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
             if(currentGrid[x] && currentGrid[x][z] === 1) {
                 if(currentGrid[x+1] && currentGrid[x+1][z]===0) { rot = Math.PI/2; offX = WALL_SIZE/2 + 0.05; }
                 else if(currentGrid[x-1] && currentGrid[x-1][z]===0) { rot = -Math.PI/2; offX = -WALL_SIZE/2 - 0.05; }
-                else if(currentGrid[x][z+1] && currentGrid[x][z+1]===0) { rot = 0; offZ = WALL_SIZE/2 + 0.05; }
-                else { rot = Math.PI; offZ = -WALL_SIZE/2 - 0.05; }
+                else if(currentGrid[x][z+1]===0) { rot = 0; offZ = WALL_SIZE/2 + 0.05; }
+                else if(currentGrid[x][z-1]===0) { rot = Math.PI; offZ = -WALL_SIZE/2 - 0.05; }
             }
             grp.rotation.y = rot; 
             grp.position.set(x*WALL_SIZE + offX, floorIdx * FLOOR_HEIGHT, z*WALL_SIZE + offZ);
