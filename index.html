@@ -859,13 +859,22 @@
             return mpSpectateTargetId;
         }
 
+        function setMeshesVisibleOnly(obj, vis) {
+            if (!obj) return;
+            obj.traverse(c => {
+                if (c.isMesh && c !== window.flashVolumetricCone) c.visible = vis;
+            });
+        }
+
         function handleLocalPlayerDeath() {
             if (!isGameActive) return;
             isGameActive = false;
             isFlashlightOn = false;
             if (flashlight) flashlight.intensity = 0;
-            if (flashModel) flashModel.visible = false;
-            if (playerBodyGroup) playerBodyGroup.visible = false;
+            if (window.flashVolumetricCone) window.flashVolumetricCone.visible = false;
+            // NUNCA ocultar flashModel ni playerBodyGroup con .visible=false (contienen SpotLight -> recompilación WebGL de 2-4s)
+            setMeshesVisibleOnly(flashModel, false);
+            setMeshesVisibleOnly(playerBodyGroup, false);
             playSound('scream');
             if (masterFilter && droneGain && audioCtx) {
                 masterFilter.frequency.setTargetAtTime(22000, audioCtx.currentTime, 0.15);
@@ -873,6 +882,8 @@
             }
             const dangerEl = domDangerOverlay || document.getElementById('danger-overlay');
             if (dangerEl) dangerEl.style.opacity = 0;
+            const noiseEl = domStaticNoise || document.getElementById('static-noise');
+            if (noiseEl) noiseEl.style.opacity = 0;
 
             if (mpActive) {
                 const aliveIds = getAliveRemotePlayerIds();
@@ -1480,9 +1491,10 @@
                 rp.alive = !data.isDead && !data.spectating;
                 rp.spectating = Boolean(data.spectating);
                 rp.wasDead = Boolean(data.isDead);
-                rp.group.visible = rp.alive;
+                // Ocultar solo mallas (nunca el grupo padre del SpotLight) para evitar freezeos de recompilación de shaders online
+                setMeshesVisibleOnly(rp.group, rp.alive);
                 rp.hasFlash = Boolean(data.hasFlash);
-                rp.flashGroup.visible = rp.hasFlash && rp.alive;
+                setMeshesVisibleOnly(rp.flashGroup, rp.hasFlash && rp.alive);
                 const rpFlashLit = Boolean(data.hasFlash && data.flashOn && rp.alive);
                 if (mpSpectating && mpSpectateDead && rp.prevFlashLit !== undefined && rp.prevFlashLit !== rpFlashLit && (!mpSpectateFreeCam ? mpSpectateTargetId === senderId : player.position.distanceTo(rp.group.position) < 12)) {
                     playSound('click');
@@ -1569,8 +1581,8 @@
             batteryCount = 0;
             hasFlashlight = false;
             isFlashlightOn = false;
-            if (flashModel) flashModel.visible = false;
-            if (playerBodyGroup) playerBodyGroup.visible = !isFirstPerson;
+            setMeshesVisibleOnly(flashModel, false);
+            setMeshesVisibleOnly(playerBodyGroup, !isFirstPerson);
 
             for (const pid in remotePlayers) {
                 if (remotePlayers[pid]) {
@@ -1718,7 +1730,8 @@
                         // Partida ya en curso -> espera a la siguiente ronda
                         rp.alive = false;
                         rp.spectating = true;
-                        rp.group.visible = false;
+                        setMeshesVisibleOnly(rp.group, false);
+                        rp.spotLight.intensity = 0;
                         conn.send({ type: 'waitNextRound', level: level, roomCode: mpRoomCode });
                         updateMpHud();
                         showMessage('UN JUGADOR ENTRÓ EN ESPERA PARA LA SIGUIENTE RONDA');
@@ -2834,7 +2847,7 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
                         document.getElementById('battery-container').classList.add('hidden');
                         hasFlashlight = false; // Resetear posesión al morir
                         isFlashlightOn = false; // Asegurar que empiece apagada
-                        if(flashModel) flashModel.visible = false; // Ocultar el modelo de la mano
+                        setMeshesVisibleOnly(flashModel, false); // Ocultar solo mallas (nunca el SpotLight padre)
 
                         // 4. Reactivar el motor del juego
                         isGameActive = true;
