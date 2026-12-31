@@ -819,8 +819,23 @@
         let mpMatchStarted = false;
         let mpSpectating = false;
         let mpSpectateDead = false;
+        let mpSpectateFreeCam = false;
         let mpSpectateTargetId = null;
         let lastNextLevelReqTime = 0;
+        let lastSpecStepTime = 0;
+        const PLAYER_EYE_HEIGHT = 2.05;
+        let specKeyUp = false;
+        let specKeyDown = false;
+
+        function updateDeadSpectateBanner() {
+            const sub = document.getElementById('mp-dead-spectate-sub');
+            if (!sub) return;
+            if (mpSpectateFreeCam) {
+                sub.innerText = 'CÁMARA LIBRE (WASD VOLAR · ESPACIO/Q SUBIR-BAJAR · SHIFT RÁPIDO) · [F] VOLVER A SEGUIR';
+            } else {
+                sub.innerText = 'SIGUIENDO A COMPAÑERO · CLICK IZQ: CAMBIAR CÁMARA · [F] CÁMARA LIBRE · REVIVES EN EL SIGUIENTE PISO';
+            }
+        }
 
         function getAliveRemotePlayerIds() {
             const ids = [];
@@ -859,16 +874,19 @@
                 if (aliveIds.length > 0) {
                     mpSpectating = true;
                     mpSpectateDead = true;
+                    mpSpectateFreeCam = false;
                     mpSpectateTargetId = aliveIds[0];
                     isFirstPerson = false;
                     const bar = document.getElementById('mp-dead-spectate-bar');
                     if (bar) bar.classList.remove('hidden');
-                    showMessage('MODO ESPECTADOR — SIGUIENDO A COMPAÑERO');
+                    updateDeadSpectateBanner();
+                    showMessage('MODO ESPECTADOR — [F] PARA CÁMARA LIBRE');
                     return;
                 }
             }
 
             mpSpectateDead = false;
+            mpSpectateFreeCam = false;
             mpSpectateTargetId = null;
             const bar = document.getElementById('mp-dead-spectate-bar');
             if (bar) bar.classList.add('hidden');
@@ -880,7 +898,13 @@
 
         document.addEventListener('mousedown', (e) => {
             if (mpActive && mpSpectating && mpSpectateDead && e.button === 0) {
-                cycleSpectateTarget();
+                if (mpSpectateFreeCam) {
+                    if (document.pointerLockElement !== document.body) {
+                        try { document.body.requestPointerLock(); } catch(err) {}
+                    }
+                } else {
+                    cycleSpectateTarget();
+                }
             }
         });
         let mpActivePlayersCount = 1;
@@ -1090,9 +1114,20 @@
                 if (glbPlayer.animations && glbPlayer.animations.length > 0) {
                     const mixer = new THREE.AnimationMixer(glbPlayer.root);
                     const actions = {};
-                    glbPlayer.animations.forEach(clip => {
-                        actions[clip.name.toLowerCase()] = mixer.clipAction(clip);
-                    });
+                    if (glbPlayer.animations.length === 1 && glbPlayer.animations[0].duration > 15 && THREE.AnimationUtils && THREE.AnimationUtils.subclip) {
+                        // Take 001 (20s a 30fps) contiene Idle (40-120), Walk (155-265) y Run (285-390); recortamos y excluimos saltos/caídas
+                        const rawClip = glbPlayer.animations[0];
+                        const idleClip = THREE.AnimationUtils.subclip(rawClip, 'idle', 40, 120, 30);
+                        const walkClip = THREE.AnimationUtils.subclip(rawClip, 'walk', 155, 265, 30);
+                        const runClip = THREE.AnimationUtils.subclip(rawClip, 'run', 285, 390, 30);
+                        actions['idle'] = mixer.clipAction(idleClip);
+                        actions['walk'] = mixer.clipAction(walkClip);
+                        actions['run'] = mixer.clipAction(runClip);
+                    } else {
+                        glbPlayer.animations.forEach(clip => {
+                            actions[clip.name.toLowerCase()] = mixer.clipAction(clip);
+                        });
+                    }
                     const keys = Object.keys(actions);
                     const walkKey = keys.find(k => k.includes('walk')) || keys[0];
                     const runKey = keys.find(k => k.includes('run')) || walkKey;
@@ -1379,6 +1414,7 @@
                 mpMatchStarted = true;
                 mpSpectating = false;
                 mpSpectateDead = false;
+                mpSpectateFreeCam = false;
                 mpSpectateTargetId = null;
                 keys.e = false;
                 const deadBar = document.getElementById('mp-dead-spectate-bar');
@@ -1436,6 +1472,10 @@
                 rp.hasFlash = Boolean(data.hasFlash);
                 rp.flashGroup.visible = rp.hasFlash && rp.alive;
                 const rpFlashLit = Boolean(data.hasFlash && data.flashOn && rp.alive);
+                if (mpSpectating && mpSpectateDead && rp.prevFlashLit !== undefined && rp.prevFlashLit !== rpFlashLit && (!mpSpectateFreeCam ? mpSpectateTargetId === senderId : player.position.distanceTo(rp.group.position) < 12)) {
+                    playSound('click');
+                }
+                rp.prevFlashLit = rpFlashLit;
                 rp.spotLight.intensity = rpFlashLit ? 9.5 : 0.0;
                 if (rp.lensMesh) rp.lensMesh.visible = rpFlashLit;
                 if (mpIsHost) mpBroadcast({ ...data, from: senderId }, peerId);
@@ -1454,6 +1494,9 @@
                 // Desaparición física sincronizada de linternas, pilas y objetos
                 for (let i = objects.length - 1; i >= 0; i--) {
                     if (objects[i] && !objects[i].userData.collected && objects[i].userData.netId === data.netId) {
+                        if (mpSpectating && mpSpectateDead && player.position.distanceTo(objects[i].position) < 12) {
+                            playSound('item');
+                        }
                         collectObject(objects[i], i);
                         break;
                     }
@@ -1502,6 +1545,7 @@
             mpMatchStarted = true;
             mpSpectating = false;
             mpSpectateDead = false;
+            mpSpectateFreeCam = false;
             mpSpectateTargetId = null;
             keys.e = false;
 
@@ -1587,6 +1631,7 @@
                 mpSeed = Math.floor(Math.random() * 900000) + 10000;
                 mpSpectating = false;
                 mpSpectateDead = false;
+                mpSpectateFreeCam = false;
                 mpSpectateTargetId = null;
                 keys.e = false;
                 const deadBar = document.getElementById('mp-dead-spectate-bar');
@@ -1623,6 +1668,7 @@
             const deadBar = document.getElementById('mp-dead-spectate-bar');
             if (deadBar) deadBar.classList.add('hidden');
             mpSpectateDead = false;
+            mpSpectateFreeCam = false;
             mpSpectateTargetId = null;
             document.getElementById('menu-main-view').style.display = 'flex';
             updateMpHud();
@@ -2370,8 +2416,9 @@
 
             // --- ARREGLO CRÍTICO: MOVIMIENTO DE CÁMARA ---
                 document.addEventListener('mousemove', (e) => {
-                    // Solo movemos la cámara si el juego está activo, sin pausa y tenemos el control
-                    if (isGameActive && !isPaused && document.pointerLockElement === document.body) {
+                    // Movemos la cámara si el juego está activo O si estamos en Free Cam de espectador
+                    const canLook = (isGameActive || (mpActive && mpSpectating && mpSpectateDead && mpSpectateFreeCam)) && !isPaused;
+                    if (canLook && document.pointerLockElement === document.body) {
                         
                         // 1. Rotación Horizontal (Cuerpo del jugador)
                         player.rotation.y -= e.movementX * MOUSE_SENSITIVITY;
@@ -2408,6 +2455,22 @@
                     // 2. Movimiento
                     if(keys.hasOwnProperty(k)) keys[k] = true;
                     if(e.key === 'Shift') keys.shift = true;
+                    if (e.code === 'Space' || e.key === ' ') specKeyUp = true;
+                    if (k === 'q') specKeyDown = true;
+
+                    // Toggle FREE CAM en modo espectador al morir
+                    if (mpActive && mpSpectating && mpSpectateDead && k === 'f') {
+                        mpSpectateFreeCam = !mpSpectateFreeCam;
+                        isFirstPerson = mpSpectateFreeCam;
+                        updateDeadSpectateBanner();
+                        if (mpSpectateFreeCam) {
+                            try { document.body.requestPointerLock(); } catch(err) {}
+                            showMessage('MODO CÁMARA LIBRE ACTIVADO');
+                        } else {
+                            showMessage('SIGUIENDO A COMPAÑERO');
+                        }
+                        return;
+                    }
 
                     // 3. Acciones
                     if (k === 'q') { dropFlashlight(); }
@@ -2441,6 +2504,8 @@
                     // Esta versión está limpia:
                     if(keys.hasOwnProperty(k)) keys[k] = false; 
                     if(e.key === 'Shift') keys.shift = false; 
+                    if (e.code === 'Space' || e.key === ' ') specKeyUp = false;
+                    if (k === 'q') specKeyDown = false;
                 });
                 
 
@@ -4296,7 +4361,7 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
             eyeAdaptLight.position.set(0, 1.35, -1.1);
             player.add(eyeAdaptLight);
             
-            playerPivot = new THREE.Group(); playerPivot.position.y = 1.6; player.add(playerPivot);
+            playerPivot = new THREE.Group(); playerPivot.position.y = PLAYER_EYE_HEIGHT; player.add(playerPivot);
             
             // La cámara se ajusta sola con updateCameraCollision, no tocamos aquí
             camera.position.set(0.9, 0.4, 2.8);
@@ -4849,12 +4914,12 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
                 if (isFirstPerson) {
                     const bobAmtY = isRunningState ? 0.068 : 0.042;
                     const bobAmtX = isRunningState ? 0.048 : 0.026;
-                    playerPivot.position.y = 1.6 + bobCycle * bobAmtY;
+                    playerPivot.position.y = PLAYER_EYE_HEIGHT + bobCycle * bobAmtY;
                     camera.position.x = swayCycle * bobAmtX;
                     fpWobbleRoll = swayCycle * (isRunningState ? 0.026 : 0.013);
                 } else {
                     const bobAmt = isRunningState ? 0.06 : 0.04;
-                    playerPivot.position.y = 1.6 + bobCycle * bobAmt;
+                    playerPivot.position.y = PLAYER_EYE_HEIGHT + bobCycle * bobAmt;
                 }
 
                 const stepCooldown = isRunningState ? 250 : 350;
@@ -4872,7 +4937,7 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
                 }
             } else {
                 const idleBreath = Math.sin(time * 0.0028);
-                playerPivot.position.y = THREE.MathUtils.lerp(playerPivot.position.y, 1.6 + idleBreath * 0.014, 0.12);
+                playerPivot.position.y = THREE.MathUtils.lerp(playerPivot.position.y, PLAYER_EYE_HEIGHT + idleBreath * 0.014, 0.12);
                 if (isFirstPerson) {
                     camera.position.x *= 0.85;
                     fpWobbleRoll = Math.cos(time * 0.0016) * 0.003;
@@ -4996,7 +5061,7 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
 
             const HEAR_RANGE = 20.0; 
 
-            if (heartDist < HEAR_RANGE && isGameActive) {
+            if (heartDist < HEAR_RANGE && (isGameActive || (mpActive && mpSpectating && mpSpectateDead))) {
                 
                 let intensity = 1.0 - (heartDist / HEAR_RANGE);
                 intensity = Math.max(0, Math.min(1, intensity));
@@ -5355,7 +5420,7 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
 
             // --- EFECTOS GLOBALES DE PELIGRO Y AUDIO (Ejecutados una sola vez fuera del bucle de monstruos) ---
             const STATIC_RANGE = 15.0;
-            const aliveForAudio = isGameActive && !mpSpectating;
+            const aliveForAudio = (isGameActive && !mpSpectating) || (mpActive && mpSpectating && mpSpectateDead);
             let staticIntensity = 0;
             if (aliveForAudio && closest < STATIC_RANGE) {
                 staticIntensity = 1.0 - (closest / STATIC_RANGE);
@@ -5404,27 +5469,62 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
                     }
                 }
 
-                // Cámara de MODO ESPECTADOR cuando el jugador murió pero hay compañeros vivos
+                // Cámara de MODO ESPECTADOR (Seguir compañero O Free Cam libre) cuando el jugador murió pero hay compañeros vivos
                 if (mpSpectating && mpSpectateDead) {
-                    let targetRp = mpSpectateTargetId ? remotePlayers[mpSpectateTargetId] : null;
-                    if (!targetRp || !targetRp.alive || targetRp.spectating) {
-                        const nextId = cycleSpectateTarget();
-                        targetRp = nextId ? remotePlayers[nextId] : null;
-                    }
-                    if (targetRp && targetRp.alive && !targetRp.spectating) {
-                        player.position.lerp(targetRp.group.position, 0.18);
-                        const dSpecRot = Math.atan2(Math.sin(targetRp.group.rotation.y - player.rotation.y), Math.cos(targetRp.group.rotation.y - player.rotation.y));
-                        player.rotation.y += dSpecRot * 0.16;
-                        if (playerPivot) playerPivot.rotation.x = THREE.MathUtils.lerp(playerPivot.rotation.x, -0.15, 0.1);
-                    } else {
+                    const aliveIdsNow = getAliveRemotePlayerIds();
+                    if (aliveIdsNow.length === 0) {
                         // Todos los jugadores murieron -> Game Over global
                         mpSpectateDead = false;
+                        mpSpectateFreeCam = false;
                         mpSpectateTargetId = null;
                         const deadBar = document.getElementById('mp-dead-spectate-bar');
                         if (deadBar) deadBar.classList.add('hidden');
                         document.getElementById('game-over').classList.remove('hidden');
                         document.getElementById('final-level').innerText = level;
                         try { document.exitPointerLock(); } catch(e) {}
+                    } else if (mpSpectateFreeCam) {
+                        isFirstPerson = true;
+                        const flySpeed = (keys.shift ? 13.5 : 6.5) * dt;
+                        const forward = new THREE.Vector3(0, 0, -1);
+                        if (playerPivot) forward.applyAxisAngle(new THREE.Vector3(1, 0, 0), playerPivot.rotation.x);
+                        forward.applyAxisAngle(new THREE.Vector3(0, 1, 0), player.rotation.y);
+                        const right = new THREE.Vector3(1, 0, 0).applyAxisAngle(new THREE.Vector3(0, 1, 0), player.rotation.y);
+
+                        if (keys.w) player.position.addScaledVector(forward, flySpeed);
+                        if (keys.s) player.position.addScaledVector(forward, -flySpeed);
+                        if (keys.d) player.position.addScaledVector(right, flySpeed);
+                        if (keys.a) player.position.addScaledVector(right, -flySpeed);
+                        if (specKeyUp) player.position.y += flySpeed * 0.85;
+                        if (specKeyDown) player.position.y -= flySpeed * 0.85;
+
+                        const maxMap = (mazeSize - 0.5) * WALL_SIZE;
+                        const maxY = (numFloors > 1 ? FLOOR_HEIGHT * 2 : WALL_HEIGHT) + 1.5;
+                        player.position.x = Math.max(0.5, Math.min(maxMap, player.position.x));
+                        player.position.z = Math.max(0.5, Math.min(maxMap, player.position.z));
+                        player.position.y = Math.max(0.3, Math.min(maxY, player.position.y));
+                    } else {
+                        isFirstPerson = false;
+                        let targetRp = mpSpectateTargetId ? remotePlayers[mpSpectateTargetId] : null;
+                        if (!targetRp || !targetRp.alive || targetRp.spectating) {
+                            const nextId = cycleSpectateTarget();
+                            targetRp = nextId ? remotePlayers[nextId] : null;
+                        }
+                        if (targetRp && targetRp.alive && !targetRp.spectating) {
+                            const followMove = targetRp.group.position.distanceTo(targetRp.targetPos);
+                            player.position.lerp(targetRp.group.position, 0.18);
+                            const dSpecRot = Math.atan2(Math.sin(targetRp.group.rotation.y - player.rotation.y), Math.cos(targetRp.group.rotation.y - player.rotation.y));
+                            player.rotation.y += dSpecRot * 0.16;
+                            if (playerPivot) playerPivot.rotation.x = THREE.MathUtils.lerp(playerPivot.rotation.x, (targetRp.targetPitch || 0) - 0.1, 0.12);
+
+                            // Reflejar pasos del compañero seguido en modo espectador
+                            if (followMove > 0.03) {
+                                const stepCd = followMove > 0.18 ? 240 : 350;
+                                if (nowTime - lastSpecStepTime > stepCd) {
+                                    playSound('step');
+                                    lastSpecStepTime = nowTime;
+                                }
+                            }
+                        }
                     }
                 }
 
