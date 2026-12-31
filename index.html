@@ -543,6 +543,11 @@
                 MODO PRUEBA
             </h2>
             <div style="background: rgba(0,0,0,0.85); padding: 20px; border: 1px solid #444; width: 100%; box-sizing: border-box; display: flex; flex-direction: column; gap: 8px;">
+                <div style="display: flex; gap: 6px; margin-bottom: 6px;">
+                    <button class="pause-btn test-mon-btn" data-mon="original" style="flex: 1; font-size: 13px; text-align: center; padding: 8px 4px;">MONSTRUO 1</button>
+                    <button class="pause-btn test-mon-btn" data-mon="ghost" style="flex: 1; font-size: 13px; text-align: center; padding: 8px 4px; color: #ff66aa; border-left-color: #ff66aa;">FANTASMA</button>
+                    <button class="pause-btn test-mon-btn" data-mon="both" style="flex: 1; font-size: 13px; text-align: center; padding: 8px 4px; color: #00e5ff; border-left-color: #00e5ff; background: rgba(0,229,255,0.18);">AMBOS</button>
+                </div>
                 <button class="pause-btn test-lvl-btn" data-lvl="1" style="width: 100%; font-size: 18px;">NIVEL 1 - 1 PISO (INICIO)</button>
                 <button class="pause-btn test-lvl-btn" data-lvl="2" style="width: 100%; font-size: 18px;">NIVEL 2 - 1 PISO (OSCURIDAD)</button>
                 <button class="pause-btn test-lvl-btn" data-lvl="3" style="width: 100%; font-size: 18px; color: #00ffaa; border-left-color: #00ffaa;">NIVEL 3 - 2 PISOS (ESCALERA METÁLICA)</button>
@@ -773,7 +778,7 @@
             }
 
             const loader = new THREE.GLTFLoader();
-            const allModels = ['monster', 'door', 'crate', 'flashlight', 'battery', 'key', 'player', 'trash'];
+            const allModels = ['monster', 'monster_ghost', 'door', 'crate', 'flashlight', 'battery', 'key', 'player', 'trash'];
             const progressMap = {};
             allModels.forEach(m => progressMap[m] = 0);
             let doneCount = 0;
@@ -2743,6 +2748,15 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
                     mpLeaveRoom();
                 });
 
+                window.monsterVariantMode = 'both';
+                document.querySelectorAll('.test-mon-btn').forEach(mBtn => {
+                    mBtn.addEventListener('click', () => {
+                        window.monsterVariantMode = mBtn.getAttribute('data-mon') || 'both';
+                        document.querySelectorAll('.test-mon-btn').forEach(b => b.style.background = '');
+                        mBtn.style.background = 'rgba(0,229,255,0.18)';
+                    });
+                });
+
                 document.querySelectorAll('.test-lvl-btn').forEach(btn => {
                     btn.addEventListener('click', () => {
                         const targetLvl = parseInt(btn.getAttribute('data-lvl')) || 1;
@@ -4269,8 +4283,9 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
         }
 
         // --- REDISEÑO DEL MONSTRUO: THE HOLLOW STALKER ---
-        function createMonsterMesh() {
-            const glbMon = cloneNormalizedGLB('monster', 3.45, 'ground');
+        function createMonsterMesh(modelKey = 'monster') {
+            const isGhost = (modelKey === 'monster_ghost');
+            const glbMon = cloneNormalizedGLB(modelKey, isGhost ? 2.95 : 3.45, 'ground') || cloneNormalizedGLB('monster', 3.45, 'ground');
             if (glbMon) {
                 const grp = glbMon.group;
                 // Oscurecer texturas del monstruo una sola vez para que se mimetice con la oscuridad del búnker
@@ -4279,7 +4294,7 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
                         const mats = Array.isArray(c.material) ? c.material : [c.material];
                         mats.forEach(mat => {
                             if (!mat.userData || !mat.userData._radalDarkened) {
-                                if (mat.color) mat.color.multiplyScalar(0.58);
+                                if (mat.color) mat.color.multiplyScalar(isGhost ? 0.68 : 0.58);
                                 if (mat.emissive && mat.emissive.getHex() !== 0) mat.emissive.multiplyScalar(0.7);
                                 if (mat.roughness !== undefined) mat.roughness = Math.max(mat.roughness, 0.72);
                                 mat.userData = mat.userData || {};
@@ -4289,8 +4304,8 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
                         });
                     }
                 });
-                const monsterLight = new THREE.PointLight(0xff0000, 1.1, 6.5);
-                monsterLight.position.set(0, 2.3, 0.45);
+                const monsterLight = new THREE.PointLight(isGhost ? 0x990022 : 0xff0000, 1.1, 6.5);
+                monsterLight.position.set(0, isGhost ? 2.0 : 2.3, 0.45);
                 grp.add(monsterLight);
 
                 const mixer = new THREE.AnimationMixer(glbMon.root);
@@ -4480,9 +4495,13 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
 
         function spawnMonsters() {
             const count = Math.min(6, 1 + Math.floor(level / 1.5));
+            const mode = window.monsterVariantMode || 'both';
 
             for(let i = 0; i < count; i++) {
-                const monster = createMonsterMesh();
+                let modelKey = 'monster';
+                if (mode === 'ghost') modelKey = 'monster_ghost';
+                else if (mode === 'both') modelKey = (count === 1) ? (Math.random() < 0.5 ? 'monster_ghost' : 'monster') : (i % 2 === 1 ? 'monster_ghost' : 'monster');
+                const monster = createMonsterMesh(modelKey);
                 const floorIdx = (numFloors > 1) ? (i % 2) : 0;
                 const grid = (numFloors > 1) ? mazeGrid[floorIdx] : mazeGrid;
 
