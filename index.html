@@ -4509,9 +4509,11 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
 
             // Mantener flashModel y flashlight presentes para evitar recompilación de shaders
             flashModel.visible = true;
-            handle.visible = hasFlashlight;
-            head.visible = hasFlashlight;
-            flashLens.visible = hasFlashlight;
+            flashModel.traverse(child => {
+                if (child.isMesh && child !== window.flashVolumetricCone) {
+                    child.visible = hasFlashlight;
+                }
+            });
             flashlight.intensity = (hasFlashlight && isFlashlightOn) ? 8.0 : 0.0;
             isFlashlightOn = (hasFlashlight && isFlashlightOn);
             player.position.set(1*WALL_SIZE, 0, 1*WALL_SIZE); scene.add(player);
