@@ -3968,16 +3968,41 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
                 const cx = Math.max(3, Math.min(mazeSize - 4, (Math.floor(mazeSize / 2) | 1)));
                 const cz = Math.max(3, Math.min(mazeSize - 4, (Math.floor(mazeSize / 2) | 1)));
                 
-                // Hueco de escalera y accesos garantizados (entrada inferior en cz-1, salida superior en cz+2)
+                // Hueco de escalera y accesos garantizados (entrada frontal inferior en cz-1, salida superior en cz+2)
                 grid0[cx][cz] = 0; grid0[cx][cz + 1] = 0;
                 grid0[cx][cz - 1] = 0;
                 if (grid0[cx - 1]) grid0[cx - 1][cz - 1] = 0;
                 if (grid0[cx + 1]) grid0[cx + 1][cz - 1] = 0;
+                if (cz - 2 >= 1) grid0[cx][cz - 2] = 0;
+
+                // Garantizar por BFS que el frente de la escalera (cx, cz-1) sea 100% alcanzable desde (1,1) sin pasar por debajo (cx, cz+1)
+                const checkFrontReachable = () => {
+                    const q = [{ x: 1, z: 1 }];
+                    const vis = new Set(['1,1']);
+                    while (q.length > 0) {
+                        const cur = q.shift();
+                        if (cur.x === cx && cur.z === cz - 1) return true;
+                        for (const [dx, dz] of [[1,0],[-1,0],[0,1],[0,-1]]) {
+                            const nx = cur.x + dx, nz = cur.z + dz;
+                            if (nx < 1 || nx >= mazeSize - 1 || nz < 1 || nz >= mazeSize - 1) continue;
+                            if (nx === cx && (nz === cz || nz === cz + 1)) continue;
+                            const k = nx + ',' + nz;
+                            if (!vis.has(k) && grid0[nx][nz] === 0) { vis.add(k); q.push({ x: nx, z: nz }); }
+                        }
+                    }
+                    return false;
+                };
+                if (!checkFrontReachable()) {
+                    // Abrir un pasillo seguro rodeando la escalera hacia el frente
+                    for (let tx = Math.min(1, cx); tx <= Math.max(1, cx); tx++) grid0[tx][Math.max(1, cz - 2)] = 0;
+                    for (let tz = Math.min(1, cz - 2); tz <= Math.max(1, cz - 2); tz++) grid0[1][tz] = 0;
+                }
 
                 grid1[cx][cz] = 0; grid1[cx][cz + 1] = 0;
                 grid1[cx][cz + 2] = 0;
                 if (grid1[cx - 1]) grid1[cx - 1][cz + 2] = 0;
                 if (grid1[cx + 1]) grid1[cx + 1][cz + 2] = 0;
+                if (cz + 3 < mazeSize - 1) grid1[cx][cz + 3] = 0;
 
                 staircaseData = { x: cx, zStart: cz, zEnd: cz + 1, yStart: 0, yEnd: FLOOR_HEIGHT };
                 mazeGrid = [grid0, grid1];
@@ -4378,6 +4403,15 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
                     stairsGrp.add(warn);
                 }
             }
+
+            // 3. Cierre metálico trasero bajo la escalera (bloquea visualmente el acceso por detrás/debajo)
+            const backWallZ = (zStart < zEnd) ? (maxZ + WALL_SIZE * 0.44) : (minZ - WALL_SIZE * 0.44);
+            const underBackPanel = new THREE.Mesh(
+                new THREE.BoxGeometry(2.3, heightY * 0.85, 0.14),
+                matSteel
+            );
+            underBackPanel.position.set(posX, yStart + heightY * 0.425, backWallZ);
+            stairsGrp.add(underBackPanel);
 
             // Luz tenue de emergencia en la escalera para guiar al jugador en la oscuridad
             const stairLight = new THREE.PointLight(0xffaa00, 0.8, 8);
@@ -4850,7 +4884,14 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
             if(x < 0 || x >= mazeSize || z < 0 || z >= mazeSize) return true;
 
             if (staircaseData && x === staircaseData.x && (z === staircaseData.zStart || z === staircaseData.zEnd)) {
-                return false;
+                // Colisión física por altura: solo permite pisar la escalera si tu altura coincide con el peldaño
+                // (bloquea entrar por debajo desde atrás en Piso 0, y bloquea caerse por el frente en Piso 1)
+                const minZ = Math.min(staircaseData.zStart, staircaseData.zEnd) * WALL_SIZE - (WALL_SIZE * 0.45);
+                const maxZ = Math.max(staircaseData.zStart, staircaseData.zEnd) * WALL_SIZE + (WALL_SIZE * 0.45);
+                const prog = THREE.MathUtils.clamp((pos.z - minZ) / (maxZ - minZ), 0, 1);
+                const stairSurfaceY = prog * FLOOR_HEIGHT;
+                const playerY = (pos.y !== undefined) ? pos.y : 0;
+                return Math.abs(playerY - stairSurfaceY) > 1.65;
             }
 
             const grid = (numFloors > 1) ? mazeGrid[f] : mazeGrid;
@@ -5490,7 +5531,9 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
                     if (inStairX && inStairZ) {
                         const prog = (player.position.z - minZ) / (maxZ - minZ);
                         const targetY = THREE.MathUtils.clamp(prog * FLOOR_HEIGHT, 0, FLOOR_HEIGHT);
-                        player.position.y += (targetY - player.position.y) * 0.25;
+                        if (Math.abs(player.position.y - targetY) <= 1.85) {
+                            player.position.y += (targetY - player.position.y) * 0.25;
+                        }
                     } else {
                         const targetFloorY = (player.position.y > (FLOOR_HEIGHT * 0.5)) ? FLOOR_HEIGHT : 0.0;
                         player.position.y += (targetFloorY - player.position.y) * 0.2;
