@@ -548,6 +548,7 @@
                     <button class="pause-btn test-mon-btn" data-mon="ghost" style="flex: 1; font-size: 13px; text-align: center; padding: 8px 4px; color: #ff66aa; border-left-color: #ff66aa;">FANTASMA</button>
                     <button class="pause-btn test-mon-btn" data-mon="both" style="flex: 1; font-size: 13px; text-align: center; padding: 8px 4px; color: #00e5ff; border-left-color: #00e5ff; background: rgba(0,229,255,0.18);">AMBOS</button>
                 </div>
+                <button class="pause-btn" id="btn-test-godmode" style="width: 100%; font-size: 15px; text-align: center; padding: 8px; margin-bottom: 6px; color: #ffcc00; border-left-color: #ffcc00;">GOD MODE: OFF (TECLA G EN PARTIDA)</button>
                 <button class="pause-btn test-lvl-btn" data-lvl="1" style="width: 100%; font-size: 18px;">NIVEL 1 - 1 PISO (INICIO)</button>
                 <button class="pause-btn test-lvl-btn" data-lvl="2" style="width: 100%; font-size: 18px;">NIVEL 2 - 1 PISO (OSCURIDAD)</button>
                 <button class="pause-btn test-lvl-btn" data-lvl="3" style="width: 100%; font-size: 18px; color: #00ffaa; border-left-color: #00ffaa;">NIVEL 3 - 2 PISOS (ESCALERA METÁLICA)</button>
@@ -943,7 +944,7 @@
         }
 
         function handleLocalPlayerDeath() {
-            if (!isGameActive) return;
+            if (!isGameActive || window.godModeEnabled) return;
             isGameActive = false;
             isFlashlightOn = false;
             if (flashlight) flashlight.intensity = 0;
@@ -2581,6 +2582,19 @@
                     }
 
                     // 3. Acciones
+                    if (k === 'g' && window.isTestModeSession && isGameActive && !isPaused) {
+                        window.godModeEnabled = !window.godModeEnabled;
+                        if (window.godModeEnabled) {
+                            stamina = 100; battery = 100;
+                            if (!hasFlashlight) {
+                                hasFlashlight = true; isFlashlightOn = true;
+                                setMeshesVisibleOnly(flashModel, true);
+                            }
+                            showMessage('GOD MODE: ACTIVADO (INMORTAL + ENERGÍA/BATERÍA INF.)');
+                        } else {
+                            showMessage('GOD MODE: DESACTIVADO');
+                        }
+                    }
                     if (k === 'q') { dropFlashlight(); }
                     if (k === 'c') { dropBattery(); }
                     if(k === 'r' && isGameActive && hasFlashlight) {
@@ -2749,6 +2763,20 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
                 });
 
                 window.monsterVariantMode = 'both';
+                window.godModeEnabled = false;
+                window.isTestModeSession = false;
+
+                const btnGodMode = document.getElementById('btn-test-godmode');
+                if (btnGodMode) {
+                    btnGodMode.addEventListener('click', () => {
+                        window.godModeEnabled = !window.godModeEnabled;
+                        btnGodMode.innerText = window.godModeEnabled
+                            ? 'GOD MODE: ON (INMORTAL · TECLA G EN PARTIDA)'
+                            : 'GOD MODE: OFF (TECLA G EN PARTIDA)';
+                        btnGodMode.style.background = window.godModeEnabled ? 'rgba(255,204,0,0.22)' : '';
+                    });
+                }
+
                 document.querySelectorAll('.test-mon-btn').forEach(mBtn => {
                     mBtn.addEventListener('click', () => {
                         window.monsterVariantMode = mBtn.getAttribute('data-mon') || 'both';
@@ -2759,9 +2787,10 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
 
                 document.querySelectorAll('.test-lvl-btn').forEach(btn => {
                     btn.addEventListener('click', () => {
+                        window.isTestModeSession = true;
                         const targetLvl = parseInt(btn.getAttribute('data-lvl')) || 1;
                         level = targetLvl;
-                        if (level >= 2) {
+                        if (level >= 2 || window.godModeEnabled) {
                             hasFlashlight = true;
                             isFlashlightOn = true;
                             battery = 100;
@@ -5191,6 +5220,11 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
 
             // --- NUEVO: Efecto visual de velocidad (FOV Dinámico) ---
             // Si corremos y nos movemos, el ángulo de visión sube a 75, si no, vuelve a 60
+            if (window.godModeEnabled) {
+                stamina = 100;
+                battery = 100;
+                isExhausted = false;
+            }
             const isRunning = keys.shift && stamina > 0 && (keys.w || keys.a || keys.s || keys.d);
             const targetFOV = isRunningState ? 72 : 60;
 
