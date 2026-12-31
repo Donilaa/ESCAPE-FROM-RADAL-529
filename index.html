@@ -4322,6 +4322,8 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
                 const entry = glbCache['monster_ghost'];
                 const cloned = THREE.SkeletonUtils ? THREE.SkeletonUtils.clone(entry.scene) : entry.scene.clone(true);
                 cloned.scale.setScalar(3.15);
+                // El esqueleto mira hacia +X; rotamos -90° en Y para que mire exactamente hacia +Z (frente)
+                cloned.rotation.y = -Math.PI / 2;
                 cloned.position.set(0, 0.04, 0);
                 cloned.traverse(c => {
                     if (c.isMesh) {
@@ -4344,7 +4346,7 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
                         const mats = Array.isArray(c.material) ? c.material : [c.material];
                         mats.forEach(mat => {
                             if (!mat.userData || !mat.userData._radalDarkened) {
-                                if (mat.color) mat.color.multiplyScalar(isGhost ? 0.62 : 0.58);
+                                if (mat.color) mat.color.multiplyScalar(isGhost ? 0.82 : 0.58);
                                 if (mat.emissive && mat.emissive.getHex() !== 0) mat.emissive.multiplyScalar(0.7);
                                 if (mat.roughness !== undefined) mat.roughness = Math.max(mat.roughness, 0.72);
                                 mat.userData = mat.userData || {};
@@ -4371,6 +4373,7 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
                     type: 'monster',
                     id: Math.random(),
                     isGlbMonster: true,
+                    isGhostMonster: isGhost,
                     mixer: mixer,
                     actions: actions,
                     currentAnim: startAction ? startAction.getClip().name.toLowerCase() : '',
@@ -5488,7 +5491,9 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
 
                 if (m.userData.isGlbMonster && m.userData.actions) {
                     const isStunnedNow = Boolean(m.userData.stunnedUntil && nowTime < m.userData.stunnedUntil);
-                    const desiredAnim = isStunnedNow ? 'idle' : ((distToPlayer < 16) ? 'run' : 'walk');
+                    const desiredAnim = isStunnedNow
+                        ? 'idle'
+                        : (m.userData.isGhostMonster ? 'walk' : ((distToPlayer < 16) ? 'run' : 'walk'));
                     if (m.userData.actions[desiredAnim] && m.userData.currentAnim !== desiredAnim) {
                         const prev = m.userData.actions[m.userData.currentAnim];
                         const next = m.userData.actions[desiredAnim];
@@ -5496,7 +5501,11 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
                         next.reset().fadeIn(0.2).play();
                         m.userData.currentAnim = desiredAnim;
                     }
-                    if (m.userData.mixer) m.userData.mixer.timeScale = isStunnedNow ? 0.15 : (desiredAnim === 'run' ? 1.4 : 1.15);
+                    if (m.userData.mixer) {
+                        m.userData.mixer.timeScale = isStunnedNow
+                            ? 0.15
+                            : (m.userData.isGhostMonster ? 1.65 : (desiredAnim === 'run' ? 1.4 : 1.15));
+                    }
                 }
                 if (m.userData.limbs) {
                     const L = m.userData.limbs;
@@ -5661,7 +5670,7 @@ document.querySelectorAll('.hud-box:not(#battery-container)').forEach(el => el.c
                     m.rotation.z = 0;
 
                     if (chaseDist > 1.2 && finalMoveDir.lengthSq() > 0.001) {
-                        const moveDist = 5.8 * dt;
+                        const moveDist = (m.userData.isGhostMonster ? 4.5 : 5.8) * dt;
                         const moveDelta = finalMoveDir.clone().multiplyScalar(moveDist);
 
                         // 1. Deslizamiento en X con colisión de pared AABB continua
